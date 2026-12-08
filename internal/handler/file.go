@@ -1,10 +1,12 @@
 package handler
 
 import (
-	"net/http"
+	"cloud-drive/internal/storage"
 	"encoding/json"
 	"io"
-	"cloud-drive/internal/storage"
+	"mime"
+	"net/http"
+	"path/filepath"
 )
 
 type FileHandler struct {
@@ -55,7 +57,12 @@ func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Upload
 func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(nil, r.Body, 100<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
+	defer func() {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		Error(w, http.StatusBadRequest, "file too large or invalid form")
@@ -94,7 +101,9 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", "attachment; filename="+filename)
+	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(filename)}); disp != "" {
+		w.Header().Set("Content-Disposition", disp)
+	}
 	io.Copy(w, rc)
 }
 

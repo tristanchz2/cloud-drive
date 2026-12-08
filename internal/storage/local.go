@@ -68,11 +68,11 @@ func (s *LocalStorage) Save(filename string, r io.Reader) error {
 		return err
 	}
 
-	tmpPath := finalPath + ".tmp"
-	out, err := os.Create(tmpPath)
+	out, err := os.CreateTemp(s.baseDir, filepath.Base(finalPath)+".*.tmp")
 	if err != nil {
 		return err
 	}
+	tmpPath := out.Name()
 
 	// Copy streams in 32KB chunks—safe for large files on 1GB RAM
 	if _, err := io.Copy(out, r); err != nil {
@@ -86,7 +86,11 @@ func (s *LocalStorage) Save(filename string, r io.Reader) error {
 		return err
 	}
 
-	return os.Rename(tmpPath, finalPath)
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		os.Remove(tmpPath)
+		return err
+	}
+	return nil
 }
 
 // Open returns an io.ReadCloser for streaming downloads. Caller must Close() it.
