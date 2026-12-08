@@ -6,14 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
-type FileInfo struct {
-	Name       string    `json:"name"`
-	Size       int64     `json:"size"`
-	ModifiedAt time.Time `json:"modified_at"`
-}
+// interface type check
+var _ Storage = (*LocalStorage)(nil)
 
 type LocalStorage struct {
 	baseDir string
@@ -93,8 +89,8 @@ func (s *LocalStorage) Save(filename string, r io.Reader) error {
 	return os.Rename(tmpPath, finalPath)
 }
 
-// Open returns an open *os.File for streaming downloads. Caller must Close() it.
-func (s *LocalStorage) Open(filename string) (*os.File, error) {
+// Open returns an io.ReadCloser for streaming downloads. Caller must Close() it.
+func (s *LocalStorage) Open(filename string) (io.ReadCloser, error) {
 	target, err := s.safePath(filename)
 	if err != nil {
 		return nil, err
