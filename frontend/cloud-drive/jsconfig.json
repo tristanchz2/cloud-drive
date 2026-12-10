@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"],
+      "@api": ["./src/api/index.js"],
+      "@api/*": ["./src/api/*"]
+    }
+  },
+  "exclude": ["node_modules", "dist"]
+}

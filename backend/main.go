@@ -23,25 +23,39 @@ func main() {
 		log.Fatalf("Failed to load config: %v", err)
 	}
 
-	if cfg.IsTempDir {
-		defer os.RemoveAll(cfg.StorageDir)
-		fmt.Printf("Using ephemeral temp storage: %s (auto-deleted on exit)\n", cfg.StorageDir)
+	if cfg.DriveStorage.IsTempDir {
+		defer os.RemoveAll(cfg.DriveStorage.Dir)
+		fmt.Printf("Using ephemeral drive temp storage: %s (auto-deleted on exit)\n", cfg.DriveStorage.Dir)
 	} else {
-		fmt.Printf("Using persistent storage: %s\n", cfg.StorageDir)
+		fmt.Printf("Using persistent drive storage: %s\n", cfg.DriveStorage.Dir)
 	}
 
-	// new the storage
-	store, err := storage.NewLocalStorage(cfg.StorageDir)
+	if cfg.GalleryStorage.IsTempDir {
+		defer os.RemoveAll(cfg.GalleryStorage.Dir)
+		fmt.Printf("Using ephemeral gallery temp storage: %s (auto-deleted on exit)\n", cfg.GalleryStorage.Dir)
+	} else {
+		fmt.Printf("Using persistent gallery storage: %s\n", cfg.GalleryStorage.Dir)
+	}
+
+	// new the storages
+	driveStore, err := storage.NewLocalStorage(cfg.DriveStorage.Dir)
 	if err != nil {
-		log.Fatalf("Failed to initialize storage: %v", err)
+		log.Fatalf("Failed to initialize drive storage: %v", err)
 	}
 
-	// new the dependency
-	fileHandler := handler.NewFileHandler(store)
+	galleryStore, err := storage.NewLocalStorage(cfg.GalleryStorage.Dir)
+	if err != nil {
+		log.Fatalf("Failed to initialize gallery storage: %v", err)
+	}
+
+	// new the dependencies
+	driveHandler := handler.NewFileHandler(driveStore)
+	galleryHandler := handler.NewFileHandler(galleryStore)
+	authHandler := handler.NewAuthHandler(&cfg)
 
 	// init the router and register
 	mux := http.NewServeMux()
-	router.Register(mux, fileHandler)
+	router.Register(mux, driveHandler, galleryHandler, authHandler, cfg.JWTSecret)
 
 	// init the web service
 	server := &http.Server{

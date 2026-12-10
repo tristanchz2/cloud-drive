@@ -8,6 +8,11 @@ const router = createRouter({
         redirect: '/home'
     },
     {
+        path: '/drive',
+        name: 'drive_home',
+        component: () => import('../drive/Home.vue')
+    },
+    {
       path: '/home',
       name: 'home',
       component: () => import('../gallery/Home.vue')

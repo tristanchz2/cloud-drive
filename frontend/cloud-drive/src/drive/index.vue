@@ -29,7 +29,7 @@ const fileInputRef = ref(null)
 
 async function loadFiles() {
   try {
-    const res = await request('/api/files')
+    const res = await request('/api/drive/files')
     fileList.value = res.data ?? []
   } catch (err) {
     ElMessage.error(`Failed to load files: ${err.message}`)
@@ -48,7 +48,7 @@ async function onFileSelected(event) {
   formData.append('file', file)
 
   try {
-    await request('/api/files', {
+    await request('/api/drive/files', {
       method: 'POST',
       body: formData,
     })
