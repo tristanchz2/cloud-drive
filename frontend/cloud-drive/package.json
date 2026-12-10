@@ -9,13 +9,14 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "vue": "^3.4.0",
+    "animate.css": "^4.1.1",
     "element-plus": "^2.6.0",
-    "animate.css": "^4.1.1"
+    "vue": "^3.4.0",
+    "vue-router": "^4.6.5"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^5.0.0",
-    "vite": "^5.0.0",
-    "sass": "^1.70.0"
+    "sass": "^1.70.0",
+    "vite": "^5.0.0"
   }
 }

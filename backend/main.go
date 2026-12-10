@@ -3,6 +3,7 @@ package main
 import (
 	"cloud-drive/internal/config"
 	"cloud-drive/internal/handler"
+	"cloud-drive/internal/middleware"
 	"cloud-drive/internal/router"
 	"cloud-drive/internal/storage"
 	"context"
@@ -45,7 +46,7 @@ func main() {
 	// init the web service
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: mux,
+		Handler: middleware.CORS(mux),
 	}
 
 	// start in goroutine
