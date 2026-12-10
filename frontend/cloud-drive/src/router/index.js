@@ -13,6 +13,11 @@ const router = createRouter({
         component: () => import('../drive/Home.vue')
     },
     {
+        path: '/drive/login',
+        name: 'login',
+        component: () => import('../drive/Login.vue')
+    },
+    {
       path: '/home',
       name: 'home',
       component: () => import('../gallery/Home.vue')
@@ -23,8 +28,8 @@ const router = createRouter({
       component: () => import('../gallery/Gallery.vue')
     },
     {
-      path: '/drive',
-      name: 'drive',
+      path: '/drive/personal',
+      name: 'personal_drive',
       component: () => import('../drive/index.vue')
     }
   ]

@@ -50,3 +50,9 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(loginResponse{Token: token})
 }
+
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) {
+	JSON(w, http.StatusOK, map[string]string{
+		"avatar": "/asset/my-avatar.png",
+	}, "ok")
+}
