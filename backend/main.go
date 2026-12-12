@@ -128,14 +128,16 @@ func main() {
 
 	// new the dependencies
 	fileRepo := repository.NewFileRepository(db)
+	playlistRepo := repository.NewPlaylistRepository(db)
 	driveHandler := handler.NewFileHandler(driveStore, fileRepo, "private")
 	galleryHandler := handler.NewFileHandler(galleryStore, fileRepo, "public")
 	musicHandler := handler.NewFileHandler(musicStore, fileRepo, "music")
+	playlistHandler := handler.NewPlaylistHandler(playlistRepo)
 	authHandler := handler.NewAuthHandler(&cfg)
 
 	// init the router and register
 	mux := http.NewServeMux()
-	router.Register(mux, driveHandler, galleryHandler, musicHandler, authHandler, cfg.JWTSecret)
+	router.Register(mux, driveHandler, galleryHandler, musicHandler, playlistHandler, authHandler, cfg.JWTSecret)
 
 	// init the web service
 	server := &http.Server{

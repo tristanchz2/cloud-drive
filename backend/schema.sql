@@ -12,3 +12,17 @@ CREATE TABLE IF NOT EXISTS files (
 );
 
 CREATE INDEX IF NOT EXISTS idx_files_list ON files(drive_type, parent_id, is_deleted);
+
+CREATE TABLE IF NOT EXISTS playlists (
+  id         TEXT PRIMARY KEY,
+  name       TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS playlist_items (
+  playlist_id TEXT NOT NULL,
+  file_id     TEXT NOT NULL,
+  position    INTEGER NOT NULL DEFAULT 0,
+  added_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (playlist_id, file_id)
+);

@@ -24,7 +24,7 @@ func registerFileRoutes(mux *http.ServeMux, filePrefix, folderPrefix string, h *
 	}
 }
 
-func Register(mux *http.ServeMux, driveHandler, galleryHandler, musicHandler *handler.FileHandler, authHandler *handler.AuthHandler, jwtSecret string) {
+func Register(mux *http.ServeMux, driveHandler, galleryHandler, musicHandler *handler.FileHandler, playlistHandler *handler.PlaylistHandler, authHandler *handler.AuthHandler, jwtSecret string) {
 	jwtAuth := middleware.JWT(jwtSecret)
 
 	mux.HandleFunc("GET /api/health", handler.Health)
@@ -36,4 +36,11 @@ func Register(mux *http.ServeMux, driveHandler, galleryHandler, musicHandler *ha
 	registerFileRoutes(mux, "/api/gallery/files", "/api/gallery/folders", galleryHandler, nil, jwtAuth)
 	registerFileRoutes(mux, "/api/music/files", "", musicHandler, jwtAuth, jwtAuth)
 	mux.Handle("POST /api/music/files/batch-delete", jwtAuth(http.HandlerFunc(musicHandler.BatchDelete)))
+
+	mux.Handle("GET /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.List)))
+	mux.Handle("POST /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.Create)))
+	mux.Handle("DELETE /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.Delete)))
+	mux.Handle("GET /api/music/playlists/tracks", jwtAuth(http.HandlerFunc(playlistHandler.ListTracks)))
+	mux.Handle("POST /api/music/playlists/tracks", jwtAuth(http.HandlerFunc(playlistHandler.AddTracks)))
+	mux.Handle("POST /api/music/playlists/tracks/remove", jwtAuth(http.HandlerFunc(playlistHandler.RemoveTracks)))
 }
