@@ -1,61 +1,143 @@
 package handler
 
 import (
+	"cloud-drive/internal/repository"
 	"cloud-drive/internal/storage"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
+	"strings"
 )
 
 type FileHandler struct {
-	Store storage.Storage
+	Store     storage.Storage
+	Repo      *repository.FileRepository
+	DriveType string
 }
 
-func NewFileHandler(store storage.Storage) *FileHandler {
-	return &FileHandler{Store: store}
+func NewFileHandler(store storage.Storage, repo *repository.FileRepository, driveType string) *FileHandler {
+	return &FileHandler{
+		Store:     store,
+		Repo:      repo,
+		DriveType: driveType,
+	}
 }
 
 type Response struct {
-    Code    int `json:"code"`
-    Message string `json:"message"`
-    Data    any    `json:"data,omitempty"`
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 func JSON(w http.ResponseWriter, code int, data any, message string) {
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(code)
-    json.NewEncoder(w).Encode(Response{
-        Code:    code,
-        Message: message,
-        Data:    data,
-    })
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(Response{
+		Code:    code,
+		Message: message,
+		Data:    data,
+	})
 }
 
 func Error(w http.ResponseWriter, code int, message string) {
-    w.Header().Set("Content-Type", "application/json")
-    w.WriteHeader(code)
-    json.NewEncoder(w).Encode(Response{
-        Code:    code,
-        Message: message,
-    })
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(Response{
+		Code:    code,
+		Message: message,
+	})
 }
 
-// === Endpoint ===
+func newID() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
 
-// GET file
-func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
-	files, err := h.Store.List()
+func (h *FileHandler) resolveUniqueName(ctx context.Context, parentID *string, rawName string, isFolder bool) (string, error) {
+	name := filepath.Base(rawName)
+	exists, err := h.Repo.ExistsByName(ctx, h.DriveType, parentID, name)
 	if err != nil {
-		Error(w, 500, err.Error())
+		return "", err
+	}
+	if !exists {
+		return name, nil
+	}
+
+	ext := ""
+	stem := name
+	if !isFolder {
+		ext = filepath.Ext(name)
+		stem = strings.TrimSuffix(name, ext)
+	}
+
+	for i := 1; ; i++ {
+		candidate := fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		exists, err := h.Repo.ExistsByName(ctx, h.DriveType, parentID, candidate)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return candidate, nil
+		}
+	}
+}
+
+// === Endpoints ===
+
+// List returns files/folders in a parent folder (root when parent_id is omitted).
+func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
+	var parentID *string
+	if raw := r.URL.Query().Get("parent_id"); raw != "" {
+		parentID = &raw
+	}
+
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 && v <= 200 {
+			limit = v
+		}
+	}
+
+	offset := 0
+	if raw := r.URL.Query().Get("offset"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v >= 0 {
+			offset = v
+		}
+	}
+
+	files, err := h.Repo.ListByParent(r.Context(), h.DriveType, parentID, limit, offset)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	JSON(w, 200, files, "success")
+	total, err := h.Repo.CountByParent(r.Context(), h.DriveType, parentID)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, map[string]any{
+		"files":  files,
+		"total":  total,
+		"limit":  limit,
+		"offset": offset,
+	}, "success")
 }
 
-// Upload
+// Upload saves file content by SHA-256 hash on disk and records metadata in the DB.
 func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
 	defer func() {
@@ -76,24 +158,126 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	}
 	defer file.Close()
 
-	err = h.Store.Save(header.Filename, file)
+	var parentID *string
+	if raw := r.FormValue("parent_id"); raw != "" {
+		parent, err := h.Repo.GetByID(r.Context(), raw)
+		if err != nil || parent.DriveType != h.DriveType || parent.Type != "folder" {
+			Error(w, http.StatusBadRequest, "invalid parent folder")
+			return
+		}
+		parentID = &raw
+	}
+
+	id, err := newID()
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to generate file id")
+		return
+	}
+
+	name, err := h.resolveUniqueName(r.Context(), parentID, header.Filename, false)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	JSON(w, http.StatusOK, nil, "uploaded")
-}
-
-// Download
-func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
-	filename := r.URL.Query().Get("name")
-	if filename == "" {
-		Error(w, http.StatusBadRequest, "missing filename")
+	storageKey, size, err := h.Store.Save(file)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	rc, err := h.Store.Open(filename)
+	record := &repository.File{
+		ID:          id,
+		DriveType:   h.DriveType,
+		ParentID:    parentID,
+		Name:        name,
+		Type:        "file",
+		Size:        size,
+		StoragePath: storageKey,
+	}
+
+	if err := h.Repo.Create(r.Context(), record); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, record, "uploaded")
+}
+
+// CreateFolder creates a folder record in the DB (no folder is created on disk).
+func (h *FileHandler) CreateFolder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name     string  `json:"name"`
+		ParentID *string `json:"parent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
+		Error(w, http.StatusBadRequest, "invalid folder name")
+		return
+	}
+
+	if req.ParentID != nil && *req.ParentID != "" {
+		parent, err := h.Repo.GetByID(r.Context(), *req.ParentID)
+		if err != nil || parent.DriveType != h.DriveType || parent.Type != "folder" {
+			Error(w, http.StatusBadRequest, "invalid parent folder")
+			return
+		}
+	} else {
+		req.ParentID = nil
+	}
+
+	id, err := newID()
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to generate folder id")
+		return
+	}
+
+	name, err := h.resolveUniqueName(r.Context(), req.ParentID, req.Name, true)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	record := &repository.File{
+		ID:          id,
+		DriveType:   h.DriveType,
+		ParentID:    req.ParentID,
+		Name:        name,
+		Type:        "folder",
+		Size:        0,
+		StoragePath: "",
+	}
+
+	if err := h.Repo.Create(r.Context(), record); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, record, "folder created")
+}
+
+// Download streams a file by its DB id.
+func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		Error(w, http.StatusBadRequest, "missing id")
+		return
+	}
+
+	record, err := h.Repo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "file not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if record.DriveType != h.DriveType || record.Type != "file" {
+		Error(w, http.StatusNotFound, "file not found")
+		return
+	}
+
+	rc, err := h.Store.Open(record.StoragePath)
 	if err != nil {
 		Error(w, http.StatusNotFound, err.Error())
 		return
@@ -101,22 +285,35 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	defer rc.Close()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
-	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(filename)}); disp != "" {
+	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(record.Name)}); disp != "" {
 		w.Header().Set("Content-Disposition", disp)
 	}
 	io.Copy(w, rc)
 }
 
-// Delete
+// Delete soft-deletes a file or folder in the DB by id.
 func (h *FileHandler) Delete(w http.ResponseWriter, r *http.Request) {
-	filename := r.URL.Query().Get("name")
-	if filename == "" {
-		Error(w, http.StatusBadRequest, "missing filename")
+	id := r.URL.Query().Get("id")
+	if id == "" {
+		Error(w, http.StatusBadRequest, "missing id")
 		return
 	}
 
-	err := h.Store.Delete(filename)
+	record, err := h.Repo.GetByID(r.Context(), id)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "file not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if record.DriveType != h.DriveType {
+		Error(w, http.StatusNotFound, "file not found")
+		return
+	}
+
+	if err := h.Repo.SoftDelete(r.Context(), id); err != nil {
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}

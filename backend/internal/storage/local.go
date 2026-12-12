@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -23,11 +25,11 @@ func NewLocalStorage(baseDir string) (*LocalStorage, error) {
 	return &LocalStorage{baseDir: cleanBase}, nil
 }
 
-// safePath resolves a filename inside baseDir and blocks "../" directory traversal.
-func (s *LocalStorage) safePath(filename string) (string, error) {
-	baseName := filepath.Base(filename)
-	if baseName == "." || baseName == "/" || baseName == "" {
-		return "", errors.New("invalid filename")
+// safePath resolves a flat storage key (SHA-256 hex) inside baseDir and blocks traversal.
+func (s *LocalStorage) safePath(key string) (string, error) {
+	baseName := filepath.Base(key)
+	if baseName == "." || baseName == "/" || baseName == "" || baseName != key {
+		return "", errors.New("invalid storage key")
 	}
 	target := filepath.Join(s.baseDir, baseName)
 	if !strings.HasPrefix(target, s.baseDir+string(os.PathSeparator)) {
@@ -36,75 +38,59 @@ func (s *LocalStorage) safePath(filename string) (string, error) {
 	return target, nil
 }
 
-// List returns metadata for all completed files (ignoring hidden/temp files).
-func (s *LocalStorage) List() ([]FileInfo, error) {
-	entries, err := os.ReadDir(s.baseDir)
+// Save streams r into a temp file while hashing with SHA-256, then stores it flat under its hex hash.
+func (s *LocalStorage) Save(r io.Reader) (string, int64, error) {
+	out, err := os.CreateTemp(s.baseDir, "upload.*.tmp")
 	if err != nil {
-		return nil, err
-	}
-
-	files := make([]FileInfo, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasSuffix(entry.Name(), ".tmp") {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			continue
-		}
-		files = append(files, FileInfo{
-			Name:       info.Name(),
-			Size:       info.Size(),
-			ModifiedAt: info.ModTime(),
-		})
-	}
-	return files, nil
-}
-
-// Save streams data from r into a temporary file, then renames it atomically.
-func (s *LocalStorage) Save(filename string, r io.Reader) error {
-	finalPath, err := s.safePath(filename)
-	if err != nil {
-		return err
-	}
-
-	out, err := os.CreateTemp(s.baseDir, filepath.Base(finalPath)+".*.tmp")
-	if err != nil {
-		return err
+		return "", 0, err
 	}
 	tmpPath := out.Name()
 
-	// Copy streams in 32KB chunks—safe for large files on 1GB RAM
-	if _, err := io.Copy(out, r); err != nil {
+	hasher := sha256.New()
+	size, err := io.Copy(io.MultiWriter(out, hasher), r)
+	if err != nil {
 		out.Close()
 		os.Remove(tmpPath)
-		return err
+		return "", 0, err
 	}
 
 	if err := out.Close(); err != nil {
 		os.Remove(tmpPath)
-		return err
+		return "", 0, err
+	}
+
+	key := hex.EncodeToString(hasher.Sum(nil))
+	finalPath, err := s.safePath(key)
+	if err != nil {
+		os.Remove(tmpPath)
+		return "", 0, err
+	}
+
+	// Deduplicate: if the exact content hash already exists on disk, drop the temp file.
+	if _, err := os.Stat(finalPath); err == nil {
+		os.Remove(tmpPath)
+		return key, size, nil
 	}
 
 	if err := os.Rename(tmpPath, finalPath); err != nil {
 		os.Remove(tmpPath)
-		return err
+		return "", 0, err
 	}
-	return nil
+	return key, size, nil
 }
 
-// Open returns an io.ReadCloser for streaming downloads. Caller must Close() it.
-func (s *LocalStorage) Open(filename string) (io.ReadCloser, error) {
-	target, err := s.safePath(filename)
+// Open returns an io.ReadCloser for streaming downloads by storage key. Caller must Close() it.
+func (s *LocalStorage) Open(key string) (io.ReadCloser, error) {
+	target, err := s.safePath(key)
 	if err != nil {
 		return nil, err
 	}
 	return os.Open(target)
 }
 
-// Delete removes a file from disk.
-func (s *LocalStorage) Delete(filename string) error {
-	target, err := s.safePath(filename)
+// Delete removes a blob from disk by storage key.
+func (s *LocalStorage) Delete(key string) error {
+	target, err := s.safePath(key)
 	if err != nil {
 		return err
 	}
