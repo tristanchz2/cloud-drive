@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -134,4 +135,28 @@ func (r *FileRepository) SoftDelete(ctx context.Context, id string) error {
 		WHERE id = ?
 	`, id)
 	return err
+}
+
+func (r *FileRepository) SoftDeleteBatch(ctx context.Context, driveType string, ids []string) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, driveType)
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+
+	query := `
+		UPDATE files SET is_deleted = 1, updated_at = datetime('now')
+		WHERE drive_type = ? AND is_deleted = 0 AND id IN (` + strings.Join(placeholders, ",") + `)
+	`
+	res, err := r.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }

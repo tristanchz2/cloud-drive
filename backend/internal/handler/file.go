@@ -65,6 +65,17 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
+var allowedAudioExts = map[string]bool{
+	".mp3":  true,
+	".flac": true,
+	".wav":  true,
+	".aac":  true,
+	".ogg":  true,
+	".m4a":  true,
+	".opus": true,
+	".webm": true,
+}
+
 func (h *FileHandler) resolveUniqueName(ctx context.Context, parentID *string, rawName string, isFolder bool) (string, error) {
 	name := filepath.Base(rawName)
 	exists, err := h.Repo.ExistsByName(ctx, h.DriveType, parentID, name)
@@ -157,6 +168,18 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+
+	if h.DriveType == "music" {
+		if r.FormValue("parent_id") != "" {
+			Error(w, http.StatusBadRequest, "music drive does not support folders")
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(header.Filename))
+		if !allowedAudioExts[ext] {
+			Error(w, http.StatusBadRequest, "only audio files are allowed in music drive")
+			return
+		}
+	}
 
 	var parentID *string
 	if raw := r.FormValue("parent_id"); raw != "" {
@@ -284,9 +307,18 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 
-	w.Header().Set("Content-Type", "application/octet-stream")
+	contentType := mime.TypeByExtension(filepath.Ext(record.Name))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
 	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(record.Name)}); disp != "" {
 		w.Header().Set("Content-Disposition", disp)
+	}
+
+	if rs, ok := rc.(io.ReadSeeker); ok {
+		http.ServeContent(w, r, record.Name, record.UpdatedAt, rs)
+		return
 	}
 	io.Copy(w, rc)
 }
@@ -319,4 +351,23 @@ func (h *FileHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	JSON(w, http.StatusOK, nil, "deleted")
+}
+
+// BatchDelete soft-deletes multiple files/folders by id in the same drive.
+func (h *FileHandler) BatchDelete(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []string `json:"ids"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.IDs) == 0 {
+		Error(w, http.StatusBadRequest, "missing ids")
+		return
+	}
+
+	deleted, err := h.Repo.SoftDeleteBatch(r.Context(), h.DriveType, req.IDs)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, map[string]int64{"deleted": deleted}, "deleted")
 }

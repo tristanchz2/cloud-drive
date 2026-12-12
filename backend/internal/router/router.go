@@ -19,10 +19,12 @@ func registerFileRoutes(mux *http.ServeMux, filePrefix, folderPrefix string, h *
 	handle("GET "+filePrefix+"/download", h.Download, readWrap)
 	handle("POST "+filePrefix, h.Upload, writeWrap)
 	handle("DELETE "+filePrefix, h.Delete, writeWrap)
-	handle("POST "+folderPrefix, h.CreateFolder, writeWrap)
+	if folderPrefix != "" {
+		handle("POST "+folderPrefix, h.CreateFolder, writeWrap)
+	}
 }
 
-func Register(mux *http.ServeMux, driveHandler, galleryHandler *handler.FileHandler, authHandler *handler.AuthHandler, jwtSecret string) {
+func Register(mux *http.ServeMux, driveHandler, galleryHandler, musicHandler *handler.FileHandler, authHandler *handler.AuthHandler, jwtSecret string) {
 	jwtAuth := middleware.JWT(jwtSecret)
 
 	mux.HandleFunc("GET /api/health", handler.Health)
@@ -32,4 +34,6 @@ func Register(mux *http.ServeMux, driveHandler, galleryHandler *handler.FileHand
 
 	registerFileRoutes(mux, "/api/drive/files", "/api/drive/folders", driveHandler, jwtAuth, jwtAuth)
 	registerFileRoutes(mux, "/api/gallery/files", "/api/gallery/folders", galleryHandler, nil, jwtAuth)
+	registerFileRoutes(mux, "/api/music/files", "", musicHandler, jwtAuth, jwtAuth)
+	mux.Handle("POST /api/music/files/batch-delete", jwtAuth(http.HandlerFunc(musicHandler.BatchDelete)))
 }

@@ -63,14 +63,21 @@ export function deleteItem(driveType, id) {
   })
 }
 
-export async function downloadFile(driveType, item) {
+export function batchDeleteItems(driveType, ids) {
+  return request(`/api/${driveType}/files/batch-delete`, {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
+  })
+}
+
+async function fetchFileBlob(driveType, id) {
   const headers = {}
   const token = localStorage.getItem('token')
   if (token) {
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  const params = new URLSearchParams({ id: item.id })
+  const params = new URLSearchParams({ id })
   const res = await fetch(`${BASE}/api/${driveType}/files/download?${params.toString()}`, {
     headers,
   })
@@ -79,8 +86,16 @@ export async function downloadFile(driveType, item) {
     err.status = res.status
     throw err
   }
+  return res.blob()
+}
 
-  const blob = await res.blob()
+export async function fetchFileBlobUrl(driveType, id) {
+  const blob = await fetchFileBlob(driveType, id)
+  return URL.createObjectURL(blob)
+}
+
+export async function downloadFile(driveType, item) {
+  const blob = await fetchFileBlob(driveType, item.id)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url

@@ -20,6 +20,7 @@ type Config struct {
 	DBPath         string
 	DriveStorage   StorageDir
 	GalleryStorage StorageDir
+	MusicStorage   StorageDir
 	JWTSecret      string
 	JWTTTL         time.Duration
 	AuthPass       string
@@ -103,11 +104,23 @@ func Load(envFile string) (Config, error) {
 		return Config{}, err
 	}
 
+	musicStorage, err := LoadStorage("MUSIC_DIR")
+	if err != nil {
+		if driveStorage.IsTempDir {
+			os.RemoveAll(driveStorage.Dir)
+		}
+		if galleryStorage.IsTempDir {
+			os.RemoveAll(galleryStorage.Dir)
+		}
+		return Config{}, err
+	}
+
 	return Config{
 		Port:           port,
 		DBPath:         dbPath,
 		DriveStorage:   driveStorage,
 		GalleryStorage: galleryStorage,
+		MusicStorage:   musicStorage,
 		JWTSecret:      jwtSecret,
 		JWTTTL:         jwtTTL,
 		AuthPass:       os.Getenv("AUTH_PASS"),

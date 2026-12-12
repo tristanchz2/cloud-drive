@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS files (
   id            TEXT PRIMARY KEY,
-  drive_type    TEXT NOT NULL CHECK(drive_type IN ('private', 'public')),
+  drive_type    TEXT NOT NULL CHECK(drive_type IN ('private', 'public', 'music')),
   parent_id     TEXT NULL,
   name          TEXT NOT NULL,
   type          TEXT NOT NULL CHECK(type IN ('file', 'folder')),

@@ -44,6 +44,12 @@ const router = createRouter({
       component: () => import('../drive/gallery_drive.vue'),
     },
     {
+      path: '/drive/music',
+      name: 'music_drive',
+      meta: { requiresAuth: true },
+      component: () => import('../drive/music_drive.vue'),
+    },
+    {
       path: '/home',
       name: 'home',
       component: () => import('../gallery/Home.vue'),

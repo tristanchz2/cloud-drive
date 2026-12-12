@@ -24,6 +24,7 @@
 
     <button class="drive_btn" @click="goToPersonal">personal drive</button>
     <button class="drive_btn" @click="goToGallery">gallery drive</button>
+    <button class="drive_btn" @click="goToMusic">music drive</button>
   </div>
 </template>
 
@@ -81,5 +82,9 @@ function goToPersonal() {
 
 function goToGallery() {
   router.push({ name: 'gallery_drive' })
+}
+
+function goToMusic() {
+  router.push({ name: 'music_drive' })
 }
 </script>
