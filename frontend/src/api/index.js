@@ -70,6 +70,49 @@ export function batchDeleteItems(driveType, ids) {
   })
 }
 
+export function listPlaylists() {
+  return request('/api/music/playlists')
+}
+
+export function createPlaylist(name) {
+  return request('/api/music/playlists', {
+    method: 'POST',
+    body: JSON.stringify({ name }),
+  })
+}
+
+export function deletePlaylist(id) {
+  const params = new URLSearchParams({ id })
+  return request(`/api/music/playlists?${params.toString()}`, {
+    method: 'DELETE',
+  })
+}
+
+export function listPlaylistTracks(id) {
+  const params = new URLSearchParams({ id })
+  return request(`/api/music/playlists/tracks?${params.toString()}`)
+}
+
+export function addTracksToPlaylist(playlistId, fileIds) {
+  return request('/api/music/playlists/tracks', {
+    method: 'POST',
+    body: JSON.stringify({
+      playlist_id: playlistId,
+      file_ids: fileIds,
+    }),
+  })
+}
+
+export function removeTracksFromPlaylist(playlistId, fileIds) {
+  return request('/api/music/playlists/tracks/remove', {
+    method: 'POST',
+    body: JSON.stringify({
+      playlist_id: playlistId,
+      file_ids: fileIds,
+    }),
+  })
+}
+
 async function fetchFileBlob(driveType, id) {
   const headers = {}
   const token = localStorage.getItem('token')
