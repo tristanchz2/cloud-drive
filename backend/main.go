@@ -4,9 +4,12 @@ import (
 	"cloud-drive/internal/config"
 	"cloud-drive/internal/handler"
 	"cloud-drive/internal/middleware"
+	"cloud-drive/internal/repository"
 	"cloud-drive/internal/router"
 	"cloud-drive/internal/storage"
 	"context"
+	"database/sql"
+	_ "embed"
 	"fmt"
 	"log"
 	"net/http"
@@ -14,7 +17,12 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	_ "modernc.org/sqlite"
 )
+
+//go:embed schema.sql
+var schemaSQL string
 
 func main() {
 	// load the env file
@@ -37,6 +45,17 @@ func main() {
 		fmt.Printf("Using persistent gallery storage: %s\n", cfg.GalleryStorage.Dir)
 	}
 
+	// init SQLite database and apply schema
+	db, err := sql.Open("sqlite", cfg.DBPath)
+	if err != nil {
+		log.Fatalf("Failed to open database: %v", err)
+	}
+	defer db.Close()
+
+	if _, err := db.Exec(schemaSQL); err != nil {
+		log.Fatalf("Failed to initialize schema: %v", err)
+	}
+
 	// new the storages
 	driveStore, err := storage.NewLocalStorage(cfg.DriveStorage.Dir)
 	if err != nil {
@@ -49,8 +68,9 @@ func main() {
 	}
 
 	// new the dependencies
-	driveHandler := handler.NewFileHandler(driveStore)
-	galleryHandler := handler.NewFileHandler(galleryStore)
+	fileRepo := repository.NewFileRepository(db)
+	driveHandler := handler.NewFileHandler(driveStore, fileRepo, "private")
+	galleryHandler := handler.NewFileHandler(galleryStore, fileRepo, "public")
 	authHandler := handler.NewAuthHandler(&cfg)
 
 	// init the router and register
@@ -71,7 +91,6 @@ func main() {
 		}
 	}()
 
-	
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop

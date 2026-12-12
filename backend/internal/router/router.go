@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-func registerFileRoutes(mux *http.ServeMux, prefix string, h *handler.FileHandler, readWrap, writeWrap func(http.Handler) http.Handler) {
+func registerFileRoutes(mux *http.ServeMux, filePrefix, folderPrefix string, h *handler.FileHandler, readWrap, writeWrap func(http.Handler) http.Handler) {
 	handle := func(pattern string, fn http.HandlerFunc, wrap func(http.Handler) http.Handler) {
 		var target http.Handler = fn
 		if wrap != nil {
@@ -15,10 +15,11 @@ func registerFileRoutes(mux *http.ServeMux, prefix string, h *handler.FileHandle
 		mux.Handle(pattern, target)
 	}
 
-	handle("GET "+prefix, h.List, readWrap)
-	handle("GET "+prefix+"/download", h.Download, readWrap)
-	handle("POST "+prefix, h.Upload, writeWrap)
-	handle("DELETE "+prefix, h.Delete, writeWrap)
+	handle("GET "+filePrefix, h.List, readWrap)
+	handle("GET "+filePrefix+"/download", h.Download, readWrap)
+	handle("POST "+filePrefix, h.Upload, writeWrap)
+	handle("DELETE "+filePrefix, h.Delete, writeWrap)
+	handle("POST "+folderPrefix, h.CreateFolder, writeWrap)
 }
 
 func Register(mux *http.ServeMux, driveHandler, galleryHandler *handler.FileHandler, authHandler *handler.AuthHandler, jwtSecret string) {
@@ -29,6 +30,6 @@ func Register(mux *http.ServeMux, driveHandler, galleryHandler *handler.FileHand
 	mux.Handle("GET /api/me", jwtAuth(http.HandlerFunc(authHandler.Me)))
 	mux.Handle("GET /asset/", http.StripPrefix("/asset/", http.FileServer(http.Dir("asset"))))
 
-	registerFileRoutes(mux, "/api/drive/files", driveHandler, jwtAuth, jwtAuth)
-	registerFileRoutes(mux, "/api/gallery/files", galleryHandler, nil, jwtAuth)
+	registerFileRoutes(mux, "/api/drive/files", "/api/drive/folders", driveHandler, jwtAuth, jwtAuth)
+	registerFileRoutes(mux, "/api/gallery/files", "/api/gallery/folders", galleryHandler, nil, jwtAuth)
 }

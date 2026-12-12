@@ -17,6 +17,7 @@ type StorageDir struct {
 
 type Config struct {
 	Port           string
+	DBPath         string
 	DriveStorage   StorageDir
 	GalleryStorage StorageDir
 	JWTSecret      string
@@ -70,6 +71,11 @@ func Load(envFile string) (Config, error) {
 		port = "8080"
 	}
 
+	dbPath := os.Getenv("DB_PATH")
+	if dbPath == "" {
+		dbPath = "./cloud-drive.db"
+	}
+
 	jwtSecret := os.Getenv("JWTSecret")
 	if jwtSecret == "" {
 		return Config{}, errors.New("JWTSecret is required")
@@ -99,6 +105,7 @@ func Load(envFile string) (Config, error) {
 
 	return Config{
 		Port:           port,
+		DBPath:         dbPath,
 		DriveStorage:   driveStorage,
 		GalleryStorage: galleryStorage,
 		JWTSecret:      jwtSecret,
