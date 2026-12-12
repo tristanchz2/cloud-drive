@@ -41,8 +41,7 @@ export default {
   name: 'App',
   methods: {
     goGallery() {
-      // Placeholder until Vue Router is wired up
-      console.log('go to gallery')
+      this.$router.push({ name: 'gallery' })
     }
   }
 }

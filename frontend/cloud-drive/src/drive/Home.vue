@@ -80,6 +80,6 @@ function goToPersonal() {
 }
 
 function goToGallery() {
-  router.push({ name: 'gallery' })
+  router.push({ name: 'gallery_drive' })
 }
 </script>
