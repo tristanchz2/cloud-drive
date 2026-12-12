@@ -82,12 +82,18 @@ jobs:
           npm ci
           npm run build
 
+      - name: Create Pages project if missing
+        run: npx --yes wrangler pages project create cloud-drive-web --production-branch=main || true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Deploy to Cloudflare Pages
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy frontend/dist --project-name=cloud-drive-web --commit-dirty=true
+          command: pages deploy frontend/dist --project-name=cloud-drive-web --branch=main --commit-dirty=true
 
   # ============ backend ============
   deploy-backend:
