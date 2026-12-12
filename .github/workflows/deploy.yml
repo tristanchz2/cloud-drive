@@ -15,7 +15,7 @@ on:
           - both
 
 env:
-  VITE_API_BASE: https://nana.tristanchz2.com
+  VITE_API_BASE: https://api.tristanchz2.com
 
 jobs:
   # ============ detect changes ============
