@@ -45,9 +45,10 @@
             v-if="activePlaylistId === null"
             type="primary"
             size="small"
+            :disabled="uploading"
             @click="handleUploadClick"
           >
-            Upload Music
+            {{ uploading ? 'Uploading...' : 'Upload Music' }}
           </el-button>
           <el-button
             :type="managementMode ? 'warning' : 'default'"
@@ -101,6 +102,7 @@
             ref="fileInputRef"
             type="file"
             accept="audio/*"
+            multiple
             style="display: none"
             @change="onFileSelected"
           />
@@ -161,6 +163,15 @@
         @ended="playNext"
       />
     </div>
+
+    <UploadQueueCard
+      :visible="uploadVisible"
+      :uploading="uploading"
+      :queue="uploadQueue"
+      :done-count="doneCount"
+      :overall-percent="overallPercent"
+      @close="closeUploadPanel"
+    />
   </div>
 </template>
 
@@ -170,7 +181,6 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listFiles,
-  uploadFile,
   batchDeleteItems,
   fetchFileBlobUrl,
   listPlaylists,
@@ -180,6 +190,8 @@ import {
   addTracksToPlaylist,
   removeTracksFromPlaylist,
 } from '@/api'
+import { useUploadQueue } from '@/composables/useUploadQueue'
+import UploadQueueCard from '@/components/UploadQueueCard.vue'
 
 const router = useRouter()
 const tracks = ref([])
@@ -291,25 +303,30 @@ async function handleDeletePlaylist(pl) {
   }
 }
 
+const {
+  queue: uploadQueue,
+  uploading,
+  visible: uploadVisible,
+  doneCount,
+  overallPercent,
+  startUpload,
+  closePanel: closeUploadPanel,
+} = useUploadQueue({
+  getDriveType: () => 'music',
+  onAuthError: handleAuthError,
+  onComplete: loadTracks,
+})
+
 function handleUploadClick() {
+  if (uploading.value) return
   fileInputRef.value?.click()
 }
 
 async function onFileSelected(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-
-  try {
-    await uploadFile('music', file)
-    ElMessage.success('Music uploaded')
-    await loadTracks()
-  } catch (err) {
-    if (!handleAuthError(err)) {
-      ElMessage.error(`Upload failed: ${err.message}`)
-    }
-  } finally {
-    event.target.value = ''
-  }
+  const files = event.target.files
+  if (!files?.length) return
+  await startUpload(files)
+  event.target.value = ''
 }
 
 function toggleManagement() {

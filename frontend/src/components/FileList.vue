@@ -17,8 +17,13 @@
 
       <div class="toolbar__actions">
         <template v-if="!readonly">
-          <el-button type="primary" size="small" @click="handleNewFile">
-            Upload File
+          <el-button
+            type="primary"
+            size="small"
+            :disabled="uploading"
+            @click="handleNewFile"
+          >
+            {{ uploading ? 'Uploading...' : 'Upload Files' }}
           </el-button>
           <el-button size="small" @click="handleNewFolder">
             New Folder
@@ -26,6 +31,7 @@
           <input
             ref="fileInputRef"
             type="file"
+            multiple
             style="display: none"
             @change="onFileSelected"
           />
@@ -92,6 +98,15 @@
         </template>
       </el-table-column>
     </el-table>
+
+    <UploadQueueCard
+      :visible="uploadVisible"
+      :uploading="uploading"
+      :queue="uploadQueue"
+      :done-count="doneCount"
+      :overall-percent="overallPercent"
+      @close="closeUploadPanel"
+    />
   </div>
 </template>
 
@@ -101,11 +116,12 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listFiles,
-  uploadFile,
   createFolder,
   deleteItem,
   downloadFile,
 } from '@/api'
+import { useUploadQueue } from '@/composables/useUploadQueue'
+import UploadQueueCard from '@/components/UploadQueueCard.vue'
 
 const props = defineProps({
   driveType: {
@@ -213,25 +229,31 @@ function navigateToBreadcrumb(index) {
   })
 }
 
+const {
+  queue: uploadQueue,
+  uploading,
+  visible: uploadVisible,
+  doneCount,
+  overallPercent,
+  startUpload,
+  closePanel: closeUploadPanel,
+} = useUploadQueue({
+  getDriveType: () => props.driveType,
+  getParentId: () => currentParentId.value,
+  onAuthError: handleAuthError,
+  onComplete: loadFiles,
+})
+
 function handleNewFile() {
+  if (uploading.value) return
   fileInputRef.value?.click()
 }
 
 async function onFileSelected(event) {
-  const file = event.target.files?.[0]
-  if (!file) return
-
-  try {
-    await uploadFile(props.driveType, file, currentParentId.value)
-    ElMessage.success('Uploaded')
-    await loadFiles()
-  } catch (err) {
-    if (!handleAuthError(err)) {
-      ElMessage.error(`Upload failed: ${err.message}`)
-    }
-  } finally {
-    event.target.value = ''
-  }
+  const files = event.target.files
+  if (!files?.length) return
+  await startUpload(files)
+  event.target.value = ''
 }
 
 async function handleNewFolder() {

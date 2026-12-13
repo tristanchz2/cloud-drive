@@ -34,15 +34,49 @@ export function listFiles(driveType, { parentId = null, limit = 50, offset = 0 }
   return request(`/api/${driveType}/files?${params.toString()}`)
 }
 
-export function uploadFile(driveType, file, parentId = null) {
+export function uploadFile(driveType, file, parentId = null, onProgress = null) {
   const formData = new FormData()
   formData.append('file', file)
   if (parentId) {
     formData.append('parent_id', parentId)
   }
-  return request(`/api/${driveType}/files`, {
-    method: 'POST',
-    body: formData,
+
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${BASE}/api/${driveType}/files`)
+
+    const token = localStorage.getItem('token')
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`)
+    }
+
+    if (onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onProgress(Math.round((event.loaded / event.total) * 100))
+        }
+      }
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText || '{}'))
+        } catch {
+          resolve({})
+        }
+      } else {
+        const err = new Error(`Failed: ${xhr.status}`)
+        err.status = xhr.status
+        reject(err)
+      }
+    }
+
+    xhr.onerror = () => {
+      reject(new Error('Network error'))
+    }
+
+    xhr.send(formData)
   })
 }
 
