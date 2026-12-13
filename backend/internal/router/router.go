@@ -18,6 +18,7 @@ func registerFileRoutes(mux *http.ServeMux, filePrefix, folderPrefix string, h *
 	handle("GET "+filePrefix, h.List, readWrap)
 	handle("GET "+filePrefix+"/download", h.Download, readWrap)
 	handle("POST "+filePrefix, h.Upload, writeWrap)
+	handle("PATCH "+filePrefix, h.Rename, writeWrap)
 	handle("DELETE "+filePrefix, h.Delete, writeWrap)
 	if folderPrefix != "" {
 		handle("POST "+folderPrefix, h.CreateFolder, writeWrap)
@@ -39,6 +40,7 @@ func Register(mux *http.ServeMux, driveHandler, galleryHandler, musicHandler *ha
 
 	mux.Handle("GET /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.List)))
 	mux.Handle("POST /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.Create)))
+	mux.Handle("PATCH /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.Rename)))
 	mux.Handle("DELETE /api/music/playlists", jwtAuth(http.HandlerFunc(playlistHandler.Delete)))
 	mux.Handle("GET /api/music/playlists/tracks", jwtAuth(http.HandlerFunc(playlistHandler.ListTracks)))
 	mux.Handle("POST /api/music/playlists/tracks", jwtAuth(http.HandlerFunc(playlistHandler.AddTracks)))

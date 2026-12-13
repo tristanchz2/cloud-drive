@@ -97,6 +97,13 @@ export function deleteItem(driveType, id) {
   })
 }
 
+export function renameItem(driveType, id, name) {
+  return request(`/api/${driveType}/files`, {
+    method: 'PATCH',
+    body: JSON.stringify({ id, name }),
+  })
+}
+
 export function batchDeleteItems(driveType, ids) {
   return request(`/api/${driveType}/files/batch-delete`, {
     method: 'POST',
@@ -112,6 +119,13 @@ export function createPlaylist(name) {
   return request('/api/music/playlists', {
     method: 'POST',
     body: JSON.stringify({ name }),
+  })
+}
+
+export function renamePlaylist(id, name) {
+  return request('/api/music/playlists', {
+    method: 'PATCH',
+    body: JSON.stringify({ id, name }),
   })
 }
 

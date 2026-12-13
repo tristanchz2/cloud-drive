@@ -129,6 +129,14 @@ func (r *FileRepository) ExistsByName(ctx context.Context, driveType string, par
 	return count > 0, err
 }
 
+func (r *FileRepository) Rename(ctx context.Context, id, newName string) error {
+	_, err := r.db.ExecContext(ctx, `
+		UPDATE files SET name = ?, updated_at = datetime('now')
+		WHERE id = ? AND is_deleted = 0
+	`, newName, id)
+	return err
+}
+
 func (r *FileRepository) SoftDelete(ctx context.Context, id string) error {
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE files SET is_deleted = 1, updated_at = datetime('now')

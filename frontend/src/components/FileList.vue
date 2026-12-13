@@ -75,7 +75,7 @@
         </template>
       </el-table-column>
 
-      <el-table-column label="Actions" width="180" align="right">
+      <el-table-column label="Actions" width="220" align="right">
         <template #default="{ row }">
           <el-button
             v-if="row.type === 'file'"
@@ -85,6 +85,15 @@
             @click="handleDownload(row)"
           >
             Download
+          </el-button>
+          <el-button
+            v-if="!readonly"
+            link
+            type="primary"
+            size="small"
+            @click="handleRename(row)"
+          >
+            Rename
           </el-button>
           <el-button
             v-if="!readonly"
@@ -117,6 +126,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listFiles,
   createFolder,
+  renameItem,
   deleteItem,
   downloadFile,
 } from '@/api'
@@ -281,6 +291,28 @@ async function handleDownload(row) {
   } catch (err) {
     if (!handleAuthError(err)) {
       ElMessage.error(`Download failed: ${err.message}`)
+    }
+  }
+}
+
+async function handleRename(row) {
+  try {
+    const { value } = await ElMessageBox.prompt('Enter new name', 'Rename', {
+      confirmButtonText: 'Save',
+      cancelButtonText: 'Cancel',
+      inputValue: row.name,
+      inputPattern: /\S+/,
+      inputErrorMessage: 'Name cannot be empty',
+    })
+    const trimmed = value.trim()
+    if (trimmed === row.name) return
+    await renameItem(props.driveType, row.id, trimmed)
+    ElMessage.success('Renamed')
+    await loadFiles()
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return
+    if (!handleAuthError(err)) {
+      ElMessage.error(`Rename failed: ${err.message}`)
     }
   }
 }

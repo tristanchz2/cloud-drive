@@ -25,14 +25,24 @@
         @click="selectPlaylist(pl.id)"
       >
         <span class="sidebar__name">🎶 {{ pl.name }} ({{ pl.track_count }})</span>
-        <el-button
-          link
-          type="danger"
-          size="small"
-          @click.stop="handleDeletePlaylist(pl)"
-        >
-          ×
-        </el-button>
+        <span class="sidebar__actions">
+          <el-button
+            link
+            type="primary"
+            size="small"
+            @click.stop="handleRenamePlaylist(pl)"
+          >
+            ✎
+          </el-button>
+          <el-button
+            link
+            type="danger"
+            size="small"
+            @click.stop="handleDeletePlaylist(pl)"
+          >
+            ×
+          </el-button>
+        </span>
       </div>
     </aside>
 
@@ -142,6 +152,19 @@
             {{ formatDate(row.updated_at) }}
           </template>
         </el-table-column>
+
+        <el-table-column label="Actions" width="100" align="right">
+          <template #default="{ row }">
+            <el-button
+              link
+              type="primary"
+              size="small"
+              @click.stop="handleRenameTrack(row)"
+            >
+              Rename
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </main>
 
@@ -181,10 +204,12 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listFiles,
+  renameItem,
   batchDeleteItems,
   fetchFileBlobUrl,
   listPlaylists,
   createPlaylist,
+  renamePlaylist,
   deletePlaylist,
   listPlaylistTracks,
   addTracksToPlaylist,
@@ -279,6 +304,28 @@ async function handleCreatePlaylist() {
     if (err === 'cancel' || err === 'close') return
     if (!handleAuthError(err)) {
       ElMessage.error(`Failed to create playlist: ${err.message}`)
+    }
+  }
+}
+
+async function handleRenamePlaylist(pl) {
+  try {
+    const { value } = await ElMessageBox.prompt('Enter new playlist name', 'Rename Playlist', {
+      confirmButtonText: 'Save',
+      cancelButtonText: 'Cancel',
+      inputValue: pl.name,
+      inputPattern: /\S+/,
+      inputErrorMessage: 'Playlist name cannot be empty',
+    })
+    const trimmed = value.trim()
+    if (trimmed === pl.name) return
+    await renamePlaylist(pl.id, trimmed)
+    ElMessage.success('Playlist renamed')
+    await loadPlaylists()
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return
+    if (!handleAuthError(err)) {
+      ElMessage.error(`Failed to rename playlist: ${err.message}`)
     }
   }
 }
@@ -394,6 +441,31 @@ async function handleBatchDelete() {
   }
 }
 
+async function handleRenameTrack(row) {
+  try {
+    const { value } = await ElMessageBox.prompt('Enter new track name', 'Rename Track', {
+      confirmButtonText: 'Save',
+      cancelButtonText: 'Cancel',
+      inputValue: row.name,
+      inputPattern: /\S+/,
+      inputErrorMessage: 'Track name cannot be empty',
+    })
+    const trimmed = value.trim()
+    if (trimmed === row.name) return
+    const res = await renameItem('music', row.id, trimmed)
+    if (currentTrack.value?.id === row.id) {
+      currentTrack.value = { ...currentTrack.value, name: res.data?.name ?? trimmed }
+    }
+    ElMessage.success('Track renamed')
+    await loadTracks()
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return
+    if (!handleAuthError(err)) {
+      ElMessage.error(`Failed to rename track: ${err.message}`)
+    }
+  }
+}
+
 async function playTrack(track) {
   try {
     const url = await fetchFileBlobUrl('music', track.id)
@@ -505,6 +577,12 @@ onBeforeUnmount(revokeCurrentAudio)
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar__actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
 }
 
 .music-main {

@@ -49,6 +49,28 @@ func (h *PlaylistHandler) Create(w http.ResponseWriter, r *http.Request) {
 	JSON(w, http.StatusOK, playlist, "playlist created")
 }
 
+func (h *PlaylistHandler) Rename(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" || strings.TrimSpace(req.Name) == "" {
+		Error(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	newName := strings.TrimSpace(req.Name)
+	if err := h.Repo.Rename(r.Context(), req.ID, newName); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "playlist not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	JSON(w, http.StatusOK, map[string]string{"id": req.ID, "name": newName}, "renamed")
+}
+
 func (h *PlaylistHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("id")
 	if id == "" {

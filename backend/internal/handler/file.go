@@ -371,3 +371,54 @@ func (h *FileHandler) BatchDelete(w http.ResponseWriter, r *http.Request) {
 
 	JSON(w, http.StatusOK, map[string]int64{"deleted": deleted}, "deleted")
 }
+
+// Rename updates a file or folder's name in the DB, resolving duplicates with (1), (2), ...
+func (h *FileHandler) Rename(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ID == "" {
+		Error(w, http.StatusBadRequest, "invalid request")
+		return
+	}
+
+	cleanName := filepath.Base(strings.TrimSpace(req.Name))
+	if cleanName == "." || cleanName == "/" || cleanName == "" {
+		Error(w, http.StatusBadRequest, "invalid name")
+		return
+	}
+
+	record, err := h.Repo.GetByID(r.Context(), req.ID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "file not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if record.DriveType != h.DriveType {
+		Error(w, http.StatusNotFound, "file not found")
+		return
+	}
+
+	if record.Name == cleanName {
+		JSON(w, http.StatusOK, record, "renamed")
+		return
+	}
+
+	uniqueName, err := h.resolveUniqueName(r.Context(), record.ParentID, cleanName, record.Type == "folder")
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if err := h.Repo.Rename(r.Context(), req.ID, uniqueName); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	record.Name = uniqueName
+	JSON(w, http.StatusOK, record, "renamed")
+}

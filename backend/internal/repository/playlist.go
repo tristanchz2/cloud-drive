@@ -68,6 +68,23 @@ func (r *PlaylistRepository) List(ctx context.Context) ([]Playlist, error) {
 	return playlists, nil
 }
 
+func (r *PlaylistRepository) Rename(ctx context.Context, id, newName string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE playlists SET name = ? WHERE id = ?
+	`, newName, id)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}
+
 func (r *PlaylistRepository) Delete(ctx context.Context, id string) error {
 	tx, err := r.db.BeginTx(ctx, nil)
 	if err != nil {
