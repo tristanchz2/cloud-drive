@@ -21,6 +21,9 @@ jobs:
   # ============ detect changes ============
   detect-changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       backend: ${{ steps.filter.outputs.backend }}
@@ -29,11 +32,13 @@ jobs:
         if: inputs.target == 'auto'
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           sparse-checkout: .github
 
       - name: Check changed paths
         id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           TARGET="${{ inputs.target }}"
           FRONTEND="false"
@@ -47,7 +52,21 @@ jobs:
           elif [ "$TARGET" = "backend" ]; then
             BACKEND="true"
           else
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
+            LAST_SHA=$(gh run list \
+              --repo "${{ github.repository }}" \
+              --workflow="deploy.yml" \
+              --branch="${{ github.ref_name }}" \
+              --status=success \
+              --limit=1 \
+              --json headSha \
+              -q '.[0].headSha' 2>/dev/null || echo "")
+
+            if [ -n "$LAST_SHA" ] && git cat-file -e "${LAST_SHA}^{commit}" 2>/dev/null; then
+              CHANGED=$(git diff --name-only "$LAST_SHA" HEAD)
+            else
+              CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
+            fi
+
             if echo "$CHANGED" | grep -q '^frontend/'; then
               FRONTEND="true"
             fi
