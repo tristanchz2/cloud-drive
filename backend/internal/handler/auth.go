@@ -3,9 +3,12 @@ package handler
 import (
 	"cloud-drive/internal/auth"
 	"cloud-drive/internal/config"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 type AuthHandler struct {
@@ -36,7 +39,11 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if subtle.ConstantTimeCompare([]byte(req.Password), []byte(h.cfg.AuthPass)) != 1 {
+	sum := sha256.Sum256([]byte(req.Password))
+	reqHash := hex.EncodeToString(sum[:])
+	expectedHash := strings.ToLower(strings.TrimSpace(h.cfg.AuthPass))
+
+	if subtle.ConstantTimeCompare([]byte(reqHash), []byte(expectedHash)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
