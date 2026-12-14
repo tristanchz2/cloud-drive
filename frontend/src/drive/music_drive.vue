@@ -191,6 +191,9 @@
         preload="auto"
         class="player-bar__audio"
         @loadedmetadata="onAudioReady"
+        @play="onAudioPlay"
+        @pause="onAudioPause"
+        @timeupdate="updateMediaSessionPosition"
         @ended="playNext"
         @error="onAudioError"
       />
@@ -541,9 +544,89 @@ function onAudioError() {
   ElMessage.error(`Audio load error (code ${mediaErr.code})`)
 }
 
+function updateMediaSessionMetadata(track) {
+  if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined' || !track) return
+  const title = track.name.replace(/\.[^.]+$/, '') || track.name
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title,
+    artist: 'Cloud Drive',
+    album: activeTitle.value,
+    artwork: [
+      {
+        src: `${window.location.origin}/favicon.png`,
+        sizes: '191x191',
+        type: 'image/png',
+      },
+    ],
+  })
+}
+
+function updateMediaSessionPosition() {
+  if (!('mediaSession' in navigator) || typeof navigator.mediaSession.setPositionState !== 'function') {
+    return
+  }
+  const el = audioRef.value
+  if (!el || !currentAudioUrl.value || !Number.isFinite(el.duration) || el.duration <= 0) return
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: el.duration,
+      playbackRate: el.playbackRate || 1,
+      position: Math.min(el.currentTime || 0, el.duration),
+    })
+  } catch {
+    // Ignore unsupported position state errors on older WebViews
+  }
+}
+
+function onAudioPlay() {
+  if ('mediaSession' in navigator && currentAudioUrl.value) {
+    navigator.mediaSession.playbackState = 'playing'
+    updateMediaSessionPosition()
+  }
+}
+
+function onAudioPause() {
+  if ('mediaSession' in navigator && currentAudioUrl.value) {
+    navigator.mediaSession.playbackState = 'paused'
+    updateMediaSessionPosition()
+  }
+}
+
+function registerMediaSessionHandlers() {
+  if (!('mediaSession' in navigator)) return
+  const handlers = {
+    play: () => {
+      const el = audioRef.value
+      if (el && currentAudioUrl.value) {
+        el.play().catch(() => {})
+      }
+    },
+    pause: () => {
+      audioRef.value?.pause()
+    },
+    previoustrack: () => playPrev(),
+    nexttrack: () => playNext(),
+    seekto: (details) => {
+      if (audioRef.value && Number.isFinite(details?.seekTime)) {
+        audioRef.value.currentTime = details.seekTime
+        updateMediaSessionPosition()
+      }
+    },
+  }
+
+  for (const [action, handler] of Object.entries(handlers)) {
+    try {
+      navigator.mediaSession.setActionHandler(action, handler)
+    } catch {
+      // Unsupported action in older browsers
+    }
+  }
+}
+
 async function playTrack(track) {
   currentTrack.value = track
   currentAudioUrl.value = getStreamUrl('music', track.id)
+  updateMediaSessionMetadata(track)
   await nextTick()
   if (audioRef.value) {
     audioRef.value.load()
@@ -597,11 +680,17 @@ watch(
 )
 
 onMounted(() => {
+  registerMediaSessionHandlers()
   loadPlaylists()
   loadTracks()
 })
 
-onBeforeUnmount(clearCurrentAudio)
+onBeforeUnmount(() => {
+  clearCurrentAudio()
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = 'none'
+  }
+})
 </script>
 
 <style scoped>
