@@ -316,7 +316,11 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
-	if disp := mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(record.Name)}); disp != "" {
+	disposition := "attachment"
+	if r.URL.Query().Get("inline") == "1" {
+		disposition = "inline"
+	}
+	if disp := mime.FormatMediaType(disposition, map[string]string{"filename": filepath.Base(record.Name)}); disp != "" {
 		w.Header().Set("Content-Disposition", disp)
 	}
 

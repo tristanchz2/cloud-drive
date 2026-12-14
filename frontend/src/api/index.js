@@ -185,6 +185,15 @@ export async function fetchFileBlobUrl(driveType, id) {
   return URL.createObjectURL(blob)
 }
 
+export function getStreamUrl(driveType, id) {
+  const params = new URLSearchParams({ id, inline: '1' })
+  const token = localStorage.getItem('token')
+  if (token) {
+    params.set('token', token)
+  }
+  return `${BASE}/api/${driveType}/files/download?${params.toString()}`
+}
+
 export async function downloadFile(driveType, item) {
   const blob = await fetchFileBlob(driveType, item.id)
   const url = URL.createObjectURL(blob)

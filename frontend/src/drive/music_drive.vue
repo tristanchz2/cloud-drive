@@ -191,7 +191,6 @@
         preload="auto"
         class="player-bar__audio"
         @loadedmetadata="onAudioReady"
-        @timeupdate="onAudioTimeUpdate"
         @ended="playNext"
         @error="onAudioError"
       />
@@ -216,7 +215,7 @@ import {
   listFiles,
   renameItem,
   batchDeleteItems,
-  fetchFileBlobUrl,
+  getStreamUrl,
   listPlaylists,
   createPlaylist,
   renamePlaylist,
@@ -267,11 +266,8 @@ function handleAuthError(err) {
   return false
 }
 
-function revokeCurrentAudio() {
-  if (currentAudioUrl.value) {
-    URL.revokeObjectURL(currentAudioUrl.value)
-    currentAudioUrl.value = ''
-  }
+function clearCurrentAudio() {
+  currentAudioUrl.value = ''
 }
 
 async function loadPlaylists() {
@@ -461,7 +457,7 @@ async function handleBatchDelete() {
       await batchDeleteItems('music', ids)
       if (currentTrack.value && ids.includes(currentTrack.value.id)) {
         currentTrack.value = null
-        revokeCurrentAudio()
+        clearCurrentAudio()
       }
       ElMessage.success('Deleted selected tracks')
     }
@@ -504,8 +500,6 @@ async function handleRenameTrack(row) {
 const SILENT_WAV =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
 let audioUnlocked = false
-let prefetchedTrack = null
-let prefetchingId = null
 
 function unlockAudio() {
   if (audioUnlocked || !audioRef.value) return
@@ -526,7 +520,7 @@ function unlockAudio() {
 
 function onAudioReady() {
   const el = audioRef.value
-  if (!el) return
+  if (!el || !currentAudioUrl.value) return
   const p = el.play()
   if (p && typeof p.catch === 'function') {
     p.catch((err) => {
@@ -547,68 +541,12 @@ function onAudioError() {
   ElMessage.error(`Audio load error (code ${mediaErr.code})`)
 }
 
-function revokePrefetchedAudio() {
-  if (prefetchedTrack?.url) {
-    URL.revokeObjectURL(prefetchedTrack.url)
-  }
-  prefetchedTrack = null
-  prefetchingId = null
-}
-
-function getNextTrack() {
-  if (!currentTrack.value || tracks.value.length <= 1) return null
-  const idx = tracks.value.findIndex((t) => t.id === currentTrack.value.id)
-  if (idx === -1) return null
-  return tracks.value[(idx + 1) % tracks.value.length]
-}
-
-async function onAudioTimeUpdate() {
-  const el = audioRef.value
-  if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return
-  if (el.duration - el.currentTime > 15) return
-
-  const next = getNextTrack()
-  if (!next || next.id === currentTrack.value?.id) return
-  if (prefetchedTrack?.id === next.id || prefetchingId === next.id) return
-
-  revokePrefetchedAudio()
-  prefetchingId = next.id
-  try {
-    const url = await fetchFileBlobUrl('music', next.id)
-    if (prefetchingId !== next.id) {
-      URL.revokeObjectURL(url)
-      return
-    }
-    prefetchedTrack = { id: next.id, url }
-  } catch {
-    if (prefetchingId === next.id) {
-      prefetchingId = null
-    }
-  }
-}
-
 async function playTrack(track) {
-  try {
-    let url
-    if (prefetchedTrack?.id === track.id) {
-      url = prefetchedTrack.url
-      prefetchedTrack = null
-      prefetchingId = null
-    } else {
-      revokePrefetchedAudio()
-      url = await fetchFileBlobUrl('music', track.id)
-    }
-    revokeCurrentAudio()
-    currentTrack.value = track
-    currentAudioUrl.value = url
-    await nextTick()
-    if (audioRef.value) {
-      audioRef.value.load()
-    }
-  } catch (err) {
-    if (!handleAuthError(err)) {
-      ElMessage.error(`Failed to play track: ${err.message}`)
-    }
+  currentTrack.value = track
+  currentAudioUrl.value = getStreamUrl('music', track.id)
+  await nextTick()
+  if (audioRef.value) {
+    audioRef.value.load()
   }
 }
 
@@ -663,10 +601,7 @@ onMounted(() => {
   loadTracks()
 })
 
-onBeforeUnmount(() => {
-  revokeCurrentAudio()
-  revokePrefetchedAudio()
-})
+onBeforeUnmount(clearCurrentAudio)
 </script>
 
 <style scoped>
