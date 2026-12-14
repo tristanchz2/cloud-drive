@@ -65,15 +65,15 @@ func newID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-var allowedAudioExts = map[string]bool{
-	".mp3":  true,
-	".flac": true,
-	".wav":  true,
-	".aac":  true,
-	".ogg":  true,
-	".m4a":  true,
-	".opus": true,
-	".webm": true,
+var allowedAudioExts = map[string]string{
+	".mp3":  "audio/mpeg",
+	".flac": "audio/flac",
+	".wav":  "audio/wav",
+	".aac":  "audio/aac",
+	".ogg":  "audio/ogg",
+	".m4a":  "audio/mp4",
+	".opus": "audio/opus",
+	".webm": "audio/webm",
 }
 
 func (h *FileHandler) resolveUniqueName(ctx context.Context, parentID *string, rawName string, isFolder bool) (string, error) {
@@ -175,7 +175,7 @@ func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ext := strings.ToLower(filepath.Ext(header.Filename))
-		if !allowedAudioExts[ext] {
+		if allowedAudioExts[ext] == "" {
 			Error(w, http.StatusBadRequest, "only audio files are allowed in music drive")
 			return
 		}
@@ -307,7 +307,11 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 
-	contentType := mime.TypeByExtension(filepath.Ext(record.Name))
+	ext := strings.ToLower(filepath.Ext(record.Name))
+	contentType := allowedAudioExts[ext]
+	if contentType == "" {
+		contentType = mime.TypeByExtension(ext)
+	}
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}

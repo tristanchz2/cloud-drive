@@ -176,9 +176,9 @@
     </main>
 
     <!-- Bottom music player -->
-    <div v-if="currentTrack" class="player-bar">
+    <div v-show="currentTrack" class="player-bar">
       <div class="player-bar__info">
-        <span class="player-bar__title">🎵 {{ currentTrack.name }}</span>
+        <span class="player-bar__title">🎵 {{ currentTrack?.name }}</span>
         <div class="player-bar__nav">
           <el-button size="small" @click="playPrev">Prev</el-button>
           <el-button size="small" @click="playNext">Next</el-button>
@@ -188,10 +188,12 @@
         ref="audioRef"
         :src="currentAudioUrl"
         controls
-        autoplay
+        preload="auto"
         class="player-bar__audio"
+        @loadedmetadata="onAudioReady"
         @timeupdate="onAudioTimeUpdate"
         @ended="playNext"
+        @error="onAudioError"
       />
     </div>
 
@@ -207,7 +209,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -499,8 +501,51 @@ async function handleRenameTrack(row) {
   }
 }
 
+const SILENT_WAV =
+  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA'
+let audioUnlocked = false
 let prefetchedTrack = null
 let prefetchingId = null
+
+function unlockAudio() {
+  if (audioUnlocked || !audioRef.value) return
+  const el = audioRef.value
+  el.src = SILENT_WAV
+  const p = el.play()
+  if (p && typeof p.then === 'function') {
+    p.then(() => {
+      if (el.src.startsWith('data:audio/wav')) {
+        el.pause()
+      }
+      audioUnlocked = true
+    }).catch((err) => {
+      console.warn('Audio unlock failed:', err.name, err.message)
+    })
+  }
+}
+
+function onAudioReady() {
+  const el = audioRef.value
+  if (!el) return
+  const p = el.play()
+  if (p && typeof p.catch === 'function') {
+    p.catch((err) => {
+      console.error('Playback failed:', err.name, err.message)
+      if (err.name === 'NotAllowedError') {
+        ElMessage.warning('Autoplay blocked — tap Play on the audio bar')
+      } else {
+        ElMessage.error(`Playback failed (${err.name}): ${err.message}`)
+      }
+    })
+  }
+}
+
+function onAudioError() {
+  const mediaErr = audioRef.value?.error
+  if (!mediaErr || !currentAudioUrl.value) return
+  console.error('Audio element error:', mediaErr.code, mediaErr.message)
+  ElMessage.error(`Audio load error (code ${mediaErr.code})`)
+}
 
 function revokePrefetchedAudio() {
   if (prefetchedTrack?.url) {
@@ -556,6 +601,10 @@ async function playTrack(track) {
     revokeCurrentAudio()
     currentTrack.value = track
     currentAudioUrl.value = url
+    await nextTick()
+    if (audioRef.value) {
+      audioRef.value.load()
+    }
   } catch (err) {
     if (!handleAuthError(err)) {
       ElMessage.error(`Failed to play track: ${err.message}`)
@@ -568,11 +617,13 @@ function onRowClick(row) {
     tableRef.value?.toggleRowSelection(row)
     return
   }
+  unlockAudio()
   playTrack(row)
 }
 
 function playPrev() {
   if (!currentTrack.value || tracks.value.length === 0) return
+  unlockAudio()
   const idx = tracks.value.findIndex((t) => t.id === currentTrack.value.id)
   const prevIdx = idx <= 0 ? tracks.value.length - 1 : idx - 1
   playTrack(tracks.value[prevIdx])
@@ -580,6 +631,7 @@ function playPrev() {
 
 function playNext() {
   if (!currentTrack.value || tracks.value.length === 0) return
+  unlockAudio()
   const idx = tracks.value.findIndex((t) => t.id === currentTrack.value.id)
   const nextIdx = (idx + 1) % tracks.value.length
   playTrack(tracks.value[nextIdx])
