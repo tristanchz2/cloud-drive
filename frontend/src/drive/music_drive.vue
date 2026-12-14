@@ -166,6 +166,13 @@
           </template>
         </el-table-column>
       </el-table>
+      <PaginationBar
+        v-if="activePlaylistId === null"
+        :current-page="currentPage"
+        :page-size="PAGE_SIZE"
+        :total="total"
+        @change="onPageChange"
+      />
     </main>
 
     <!-- Bottom music player -->
@@ -200,8 +207,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   listFiles,
@@ -218,11 +225,21 @@ import {
 } from '@/api'
 import { useUploadQueue } from '@/composables/useUploadQueue'
 import UploadQueueCard from '@/components/UploadQueueCard.vue'
+import PaginationBar from '@/components/PaginationBar.vue'
 
+const PAGE_SIZE = 20
+
+const route = useRoute()
 const router = useRouter()
 const tracks = ref([])
+const total = ref(0)
 const playlists = ref([])
 const activePlaylistId = ref(null)
+
+const currentPage = computed(() => {
+  const parsed = Number(route.query.page)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
+})
 const loading = ref(false)
 const managementMode = ref(false)
 const selectedTracks = ref([])
@@ -271,9 +288,13 @@ async function loadTracks() {
   try {
     const res =
       activePlaylistId.value === null
-        ? await listFiles('music', { limit: 200 })
+        ? await listFiles('music', {
+            limit: PAGE_SIZE,
+            offset: (currentPage.value - 1) * PAGE_SIZE,
+          })
         : await listPlaylistTracks(activePlaylistId.value)
     tracks.value = res.data?.files ?? []
+    total.value = res.data?.total ?? tracks.value.length
   } catch (err) {
     if (!handleAuthError(err)) {
       ElMessage.error(`Failed to load music: ${err.message}`)
@@ -283,10 +304,21 @@ async function loadTracks() {
   }
 }
 
+function onPageChange(page) {
+  router.push({
+    query: { ...route.query, page: String(page) },
+  })
+}
+
 function selectPlaylist(id) {
   activePlaylistId.value = id
   selectedTracks.value = []
   tableRef.value?.clearSelection()
+  if (route.query.page) {
+    const query = { ...route.query }
+    delete query.page
+    router.replace({ query })
+  }
   loadTracks()
 }
 
@@ -564,6 +596,15 @@ function formatDate(iso) {
   if (!iso) return ''
   return new Date(iso).toLocaleString()
 }
+
+watch(
+  () => route.query.page,
+  () => {
+    if (activePlaylistId.value === null) {
+      loadTracks()
+    }
+  }
+)
 
 onMounted(() => {
   loadPlaylists()

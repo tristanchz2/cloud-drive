@@ -108,6 +108,13 @@
       </el-table-column>
     </el-table>
 
+    <PaginationBar
+      :current-page="currentPage"
+      :page-size="PAGE_SIZE"
+      :total="total"
+      @change="onPageChange"
+    />
+
     <UploadQueueCard
       :visible="uploadVisible"
       :uploading="uploading"
@@ -132,6 +139,7 @@ import {
 } from '@/api'
 import { useUploadQueue } from '@/composables/useUploadQueue'
 import UploadQueueCard from '@/components/UploadQueueCard.vue'
+import PaginationBar from '@/components/PaginationBar.vue'
 
 const props = defineProps({
   driveType: {
@@ -145,14 +153,21 @@ const props = defineProps({
   },
 })
 
+const PAGE_SIZE = 20
+
 const route = useRoute()
 const router = useRouter()
 const fileList = ref([])
+const total = ref(0)
 const loading = ref(false)
 const fileInputRef = ref(null)
 const folderCache = reactive(new Map())
 
 const currentParentId = computed(() => route.params.folderId || null)
+const currentPage = computed(() => {
+  const parsed = Number(route.query.page)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1
+})
 
 const rootRouteName = computed(() =>
   props.driveType === 'drive' ? 'personal_drive' : 'gallery_drive'
@@ -194,8 +209,11 @@ async function loadFiles() {
   try {
     const res = await listFiles(props.driveType, {
       parentId: currentParentId.value,
+      limit: PAGE_SIZE,
+      offset: (currentPage.value - 1) * PAGE_SIZE,
     })
     const items = res.data?.files ?? []
+    total.value = res.data?.total ?? 0
     for (const item of items) {
       if (item.type === 'folder') {
         folderCache.set(item.id, {
@@ -213,6 +231,12 @@ async function loadFiles() {
   } finally {
     loading.value = false
   }
+}
+
+function onPageChange(page) {
+  router.push({
+    query: { ...route.query, page: String(page) },
+  })
 }
 
 function openFolder(folder) {
@@ -346,7 +370,7 @@ function formatDate(iso) {
 }
 
 watch(
-  () => [props.driveType, route.params.folderId],
+  () => [props.driveType, route.params.folderId, route.query.page],
   () => {
     loadFiles()
   }
