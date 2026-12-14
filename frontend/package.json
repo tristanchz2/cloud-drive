@@ -15,8 +15,13 @@
     "vue-router": "^4.6.5"
   },
   "devDependencies": {
+    "@vitejs/plugin-legacy": "^5.4.3",
     "@vitejs/plugin-vue": "^5.0.0",
     "sass": "^1.70.0",
+    "terser": "^5.51.4",
     "vite": "^5.0.0"
-  }
+  },
+  "browserslist": [
+    "Chrome >= 78"
+  ]
 }
