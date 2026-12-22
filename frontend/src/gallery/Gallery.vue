@@ -8,20 +8,28 @@
     <header class="gallery-header animate__animated animate__fadeIn">
       <div class="gallery-header__inner">
         <div class="brand" @click="goHome">
-          <span class="brand__main">Nana</span>
-          <span class="brand__sub">Gallery</span>
-          <span class="brand__badge">✦ Nanna ✦</span>
+          <span class="brand__mark" aria-hidden="true">✦</span>
+          <div class="brand__text">
+            <div class="brand__title-row">
+              <span class="brand__main">Nana</span>
+              <span class="brand__divider">/</span>
+              <span class="brand__sub">Gallery</span>
+            </div>
+          </div>
+          <span class="brand__badge">NANNA ARCHIVE</span>
         </div>
 
         <div class="gallery-header__right">
           <span v-if="!loading" class="photo-count">
+            <span class="photo-count__dot"></span>
             {{ images.length }} {{ images.length === 1 ? 'photo' : 'photos' }}
           </span>
           <el-button round size="small" class="home-btn" @click="goHome">
-            Home
+            ← Home
           </el-button>
         </div>
       </div>
+      <div class="gallery-header__accent-line"></div>
     </header>
 
     <!-- Main Gallery -->
@@ -67,7 +75,7 @@
     <!-- Footer matching Home.vue -->
     <footer class="disclaimer">
       <p>
-        Disclaimer: All images are sourced from the internet for non-commercial, personal use only.
+        All images are sourced from the internet for non-commercial, personal use only.
       </p>
       <p>
         For removal requests, please contact
@@ -284,9 +292,10 @@ onBeforeUnmount(() => {
 
 <style lang="scss" scoped>
 $blue: #7ec8e3;
-$blue-dark: #5ba8c4;
+$blue-dark: #52a7c9;
+$lavender: #b39ddb;
 $pink: #ffb6d9;
-$pink-dark: #ff8ec7;
+$pink-dark: #ff7eb9;
 $text: #4a3f5c;
 $muted: #8b7a9e;
 
@@ -296,6 +305,7 @@ $muted: #8b7a9e;
   flex-direction: column;
   position: relative;
   overflow-x: hidden;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
 // Decorative circles matching Home.vue
@@ -329,14 +339,13 @@ $muted: #8b7a9e;
   position: sticky;
   top: 0;
   z-index: 10;
-  background: rgba(254, 246, 251, 0.82);
-  backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(255, 182, 217, 0.35);
+  background: rgba(254, 246, 251, 0.84);
+  backdrop-filter: blur(16px);
 
   &__inner {
     max-width: 1400px;
     margin: 0 auto;
-    padding: 14px 24px;
+    padding: 13px 24px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -346,6 +355,18 @@ $muted: #8b7a9e;
     display: flex;
     align-items: center;
   }
+
+  &__accent-line {
+    height: 1.5px;
+    width: 100%;
+    background: linear-gradient(
+      90deg,
+      rgba(82, 167, 201, 0.15) 0%,
+      rgba(82, 167, 201, 0.55) 30%,
+      rgba(255, 126, 185, 0.55) 70%,
+      rgba(255, 126, 185, 0.15) 100%
+    );
+  }
 }
 
 .brand {
@@ -353,55 +374,105 @@ $muted: #8b7a9e;
   align-items: center;
   cursor: pointer;
   user-select: none;
+  transition: opacity 0.2s ease;
+
+  &:hover {
+    opacity: 0.88;
+  }
+
+  &__mark {
+    width: 32px;
+    height: 32px;
+    margin-right: 11px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    color: #fff;
+    background: linear-gradient(135deg, $blue-dark 0%, $lavender 50%, $pink-dark 100%);
+    box-shadow: 0 4px 12px rgba(255, 126, 185, 0.28);
+  }
+
+  &__title-row {
+    display: flex;
+    align-items: baseline;
+  }
 
   &__main {
-    font-size: 28px;
+    font-size: 26px;
     font-weight: 800;
-    letter-spacing: 2px;
-    background: linear-gradient(135deg, $blue, $pink-dark);
+    letter-spacing: -0.4px;
+    background: linear-gradient(125deg, $blue-dark 0%, $lavender 48%, $pink-dark 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
 
+  &__divider {
+    margin: 0 7px;
+    font-size: 16px;
+    font-weight: 400;
+    color: rgba(139, 122, 158, 0.45);
+  }
+
   &__sub {
-    margin-left: 8px;
-    font-size: 18px;
-    font-weight: 500;
-    letter-spacing: 1.5px;
-    color: $pink-dark;
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    font-size: 21px;
+    font-weight: 600;
+    letter-spacing: 0.8px;
+    background: linear-gradient(90deg, $blue-dark 0%, $pink-dark 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
   }
 
   &__badge {
-    margin-left: 12px;
-    padding: 3px 10px;
-    font-size: 11px;
-    letter-spacing: 1.5px;
-    color: $pink-dark;
-    background: rgba(255, 255, 255, 0.8);
-    border: 1px solid rgba(255, 182, 217, 0.45);
+    margin-left: 14px;
+    padding: 4px 10px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.8px;
+    color: #6a5a82;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(196, 178, 226, 0.45);
     border-radius: 999px;
   }
 }
 
 .photo-count {
+  display: inline-flex;
+  align-items: center;
   margin-right: 12px;
-  padding: 4px 12px;
+  padding: 5px 13px;
   font-size: 12px;
-  color: $muted;
-  background: rgba(255, 255, 255, 0.75);
-  border: 1px solid rgba(255, 182, 217, 0.35);
+  font-weight: 600;
+  color: $text;
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(179, 157, 219, 0.38);
   border-radius: 999px;
+
+  &__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    margin-right: 7px;
+    background: linear-gradient(135deg, $blue-dark, $pink-dark);
+  }
 }
 
 .home-btn {
-  border-color: rgba(255, 142, 199, 0.45) !important;
+  font-weight: 600 !important;
+  border-color: rgba(179, 157, 219, 0.45) !important;
   color: $text !important;
-  background: rgba(255, 255, 255, 0.85) !important;
+  background: rgba(255, 255, 255, 0.88) !important;
+  transition: all 0.2s ease !important;
 
   &:hover {
     border-color: $pink-dark !important;
     color: $pink-dark !important;
+    transform: translateY(-1px);
   }
 }
 

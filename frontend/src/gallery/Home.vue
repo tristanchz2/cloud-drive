@@ -1,30 +1,53 @@
 <template>
-  <div class="app">
-    <!-- Decorative circles -->
+  <div class="home-app">
+    <!-- Ambient blue & pink pastel orbs -->
     <div class="deco-circle deco-circle--blue"></div>
     <div class="deco-circle deco-circle--pink"></div>
+    <div class="deco-circle deco-circle--center"></div>
 
     <!-- Main content -->
     <main class="page animate__animated animate__fadeIn">
       <div class="hero">
-        <span class="hero__badge">✦ Nanna ✦</span>
+        <!-- Top pill badge -->
+        <div class="hero__badge">
+          <span class="hero__badge-dot hero__badge-dot--blue"></span>
+          <span>NANNA · VISUAL ARCHIVE</span>
+          <span class="hero__badge-dot hero__badge-dot--pink"></span>
+        </div>
+
+        <!-- Redesigned two-tier blue & pink title lockup -->
         <h1 class="title">
-          <span class="title__main">Nana</span>
-          <span class="title__sub">Gallery</span>
+          <span class="title__eyebrow" aria-hidden="true">✦ ─── ✦</span>
+          <span class="title__wordmark">
+            <span class="title__main">Nana</span>
+            <span class="title__sparkle" aria-hidden="true">✦</span>
+          </span>
+          <span class="title__sub-row">
+            <span class="title__line title__line--left"></span>
+            <span class="title__sub">Gallery</span>
+            <span class="title__line title__line--right"></span>
+          </span>
         </h1>
 
-        <div class="cta animate__animated animate__fadeInUp" style="animation-delay: 0.25s">
-          <el-button type="primary" size="large" round @click="goGallery" class="cta-btn">
-            View Gallery
-          </el-button>
+        <p class="tagline">
+          Collected frames, soft skies &amp; sakura-tinted memories
+        </p>
+
+        <div class="cta animate__animated animate__fadeInUp" style="animation-delay: 0.2s">
+          <div class="cta-ring">
+            <el-button type="primary" size="large" round class="cta-btn" @click="goGallery">
+              <span>Explore Gallery</span>
+              <span class="cta-btn__arrow">→</span>
+            </el-button>
+          </div>
         </div>
       </div>
     </main>
 
     <!-- Bottom disclaimer -->
-    <footer class="disclaimer animate__animated animate__fadeIn" style="animation-delay: 0.4s">
+    <footer class="disclaimer animate__animated animate__fadeIn" style="animation-delay: 0.35s">
       <p>
-        Disclaimer: All images are sourced from the internet for non-commercial, personal use only.
+        All images are sourced from the internet for non-commercial, personal use only.
       </p>
       <p>
         For removal requests, please contact
@@ -36,154 +59,255 @@
   </div>
 </template>
 
-<script>
-export default {
-  name: 'App',
-  methods: {
-    goGallery() {
-      this.$router.push({ name: 'gallery' })
-    }
-  }
+<script setup>
+import { useRouter } from 'vue-router'
+
+const router = useRouter()
+
+function goGallery() {
+  router.push({ name: 'gallery' })
 }
 </script>
 
-<style lang="scss">
-// Color variables
+<style lang="scss" scoped>
 $blue: #7ec8e3;
-$blue-dark: #5ba8c4;
+$blue-deep: #52a7c9;
+$lavender: #b39ddb;
 $pink: #ffb6d9;
-$pink-dark: #ff8ec7;
+$pink-deep: #ff7eb9;
 $text: #4a3f5c;
 $muted: #8b7a9e;
 
-.app {
+.home-app {
   min-height: 100vh;
   display: flex;
   flex-direction: column;
   position: relative;
   overflow: hidden;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
 
-// Decorative circles
+// Ambient pastel glow orbs
 .deco-circle {
   position: fixed;
   border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.35;
+  filter: blur(85px);
   z-index: 0;
   pointer-events: none;
 
   &--blue {
-    width: 420px;
-    height: 420px;
+    width: 440px;
+    height: 440px;
     background: $blue;
-    top: -120px;
-    left: -120px;
+    opacity: 0.38;
+    top: -130px;
+    left: -110px;
   }
 
   &--pink {
-    width: 380px;
-    height: 380px;
+    width: 410px;
+    height: 410px;
     background: $pink;
-    bottom: -100px;
+    opacity: 0.4;
+    bottom: -110px;
     right: -100px;
+  }
+
+  &--center {
+    width: 340px;
+    height: 340px;
+    background: linear-gradient(135deg, rgba(126, 200, 227, 0.25), rgba(255, 182, 217, 0.28));
+    opacity: 0.65;
+    top: 22%;
+    left: 50%;
+    transform: translateX(-50%);
   }
 }
 
-// Main content
 .page {
   flex: 1;
   position: relative;
   z-index: 1;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
   width: 100%;
-  max-width: 900px;
+  max-width: 920px;
   margin: 0 auto;
-  padding: clamp(72px, 15vh, 150px) 24px 48px;
+  padding: 48px 24px 32px;
 }
 
-// Hero section
 .hero {
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
+  margin-top: -4vh;
 
   &__badge {
-    display: inline-block;
-    padding: 6px 16px;
-    margin-bottom: 20px;
-    font-size: 13px;
-    letter-spacing: 2px;
-    color: $pink-dark;
-    background: rgba(255, 255, 255, 0.75);
-    border: 1px solid rgba(255, 182, 217, 0.45);
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 18px;
+    margin-bottom: 26px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 2.6px;
+    color: #6a5a82;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid rgba(196, 178, 226, 0.45);
     border-radius: 999px;
-    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 20px rgba(126, 200, 227, 0.14);
+    backdrop-filter: blur(10px);
+  }
+
+  &__badge-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+
+    &--blue {
+      background: $blue-deep;
+      margin-right: 10px;
+      box-shadow: 0 0 8px rgba(82, 167, 201, 0.6);
+    }
+
+    &--pink {
+      background: $pink-deep;
+      margin-left: 10px;
+      box-shadow: 0 0 8px rgba(255, 126, 185, 0.6);
+    }
   }
 }
 
 .title {
-  font-size: clamp(48px, 8vw, 72px);
-  font-weight: 800;
-  letter-spacing: 3px;
-  line-height: 1.1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+
+  &__eyebrow {
+    font-size: 12px;
+    letter-spacing: 4px;
+    margin-bottom: 6px;
+    background: linear-gradient(90deg, $blue-deep, $pink-deep);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    opacity: 0.75;
+  }
+
+  &__wordmark {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-start;
+  }
 
   &__main {
-    background: linear-gradient(135deg, $blue, $pink-dark);
+    font-size: clamp(66px, 12vw, 104px);
+    font-weight: 800;
+    letter-spacing: -1.5px;
+    line-height: 1.02;
+    padding: 0 6px;
+    background: linear-gradient(125deg, $blue-deep 0%, $lavender 48%, $pink-deep 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 10px 24px rgba(255, 142, 199, 0.22));
+  }
+
+  &__sparkle {
+    font-size: clamp(18px, 2.5vw, 24px);
+    margin-top: 8px;
+    margin-left: 2px;
+    color: $pink-deep;
+    text-shadow: 0 2px 10px rgba(255, 126, 185, 0.45);
+  }
+
+  &__sub-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 8px;
+    width: 100%;
+  }
+
+  &__line {
+    width: clamp(36px, 7vw, 68px);
+    height: 1.5px;
+    border-radius: 2px;
+
+    &--left {
+      margin-right: 14px;
+      background: linear-gradient(90deg, rgba(82, 167, 201, 0), rgba(82, 167, 201, 0.65));
+    }
+
+    &--right {
+      margin-left: 14px;
+      background: linear-gradient(90deg, rgba(255, 126, 185, 0.65), rgba(255, 126, 185, 0));
+    }
+  }
+
+  &__sub {
+    font-family: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    font-weight: 600;
+    font-size: clamp(24px, 3.6vw, 34px);
+    letter-spacing: 2.5px;
+    background: linear-gradient(90deg, $blue-deep 0%, $pink-deep 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
   }
-
-  &__sub {
-    margin-left: 14px;
-    font-size: clamp(22px, 3vw, 28px);
-    color: $pink-dark;
-    font-weight: 500;
-    letter-spacing: 2px;
-  }
 }
 
 .tagline {
-  margin-top: 16px;
-  font-size: 16px;
+  margin-top: 22px;
+  font-size: 15px;
   color: $muted;
-  letter-spacing: 0.8px;
-  max-width: 460px;
-  line-height: 1.6;
+  letter-spacing: 0.5px;
+  max-width: 440px;
+  line-height: 1.65;
 }
 
 .cta {
-  margin-top: 170px;
+  margin-top: 44px;
   display: flex;
   justify-content: center;
 }
 
-.cta-btn {
-  padding: 22px 40px !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-  letter-spacing: 1px;
-  box-shadow: 0 10px 26px rgba(255, 142, 199, 0.3);
+.cta-ring {
+  padding: 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(126, 200, 227, 0.35), rgba(255, 182, 217, 0.4));
+  box-shadow: 0 12px 32px rgba(179, 157, 219, 0.22);
 }
 
-// Element Plus gradient button override
-.el-button--primary {
-  background: linear-gradient(135deg, $blue, $pink-dark) !important;
+.cta-btn {
+  padding: 22px 38px !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.8px;
+  background: linear-gradient(130deg, $blue-deep 0%, #9b96e5 50%, $pink-deep 100%) !important;
   border: none !important;
-  transition: all 0.3s ease !important;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease !important;
+
+  &__arrow {
+    margin-left: 8px;
+    transition: transform 0.25s ease;
+    display: inline-block;
+  }
 
   &:hover {
-    opacity: 0.9;
-    transform: translateY(-2px) scale(1.03);
-    box-shadow: 0 14px 32px rgba(255, 142, 199, 0.4);
+    opacity: 0.95;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px rgba(255, 126, 185, 0.38);
+
+    .cta-btn__arrow {
+      transform: translateX(4px);
+    }
   }
 }
 
-// Bottom disclaimer
 .disclaimer {
   position: relative;
   z-index: 1;
@@ -194,9 +318,9 @@ $muted: #8b7a9e;
   color: $muted;
 
   a {
-    color: $blue-dark;
+    color: $blue-deep;
     text-decoration: none;
-    font-weight: 500;
+    font-weight: 600;
 
     &:hover {
       text-decoration: underline;
@@ -210,7 +334,7 @@ $muted: #8b7a9e;
 
   &__qq {
     color: $text;
-    font-weight: 500;
+    font-weight: 600;
   }
 }
 </style>
