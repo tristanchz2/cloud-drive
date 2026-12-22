@@ -80,6 +80,34 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 	return files, nil
 }
 
+func (r *FileRepository) ListAllFiles(ctx context.Context, driveType string) ([]File, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at
+		FROM files
+		WHERE drive_type = ?
+		  AND type = 'file'
+		  AND is_deleted = 0
+		ORDER BY created_at DESC, name ASC
+	`, driveType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	files := make([]File, 0)
+	for rows.Next() {
+		var f File
+		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
+			return nil, err
+		}
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
 func (r *FileRepository) CountByParent(ctx context.Context, driveType string, parentID *string) (int, error) {
 	var count int
 	var err error

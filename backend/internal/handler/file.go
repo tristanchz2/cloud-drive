@@ -76,6 +76,18 @@ var allowedAudioExts = map[string]string{
 	".webm": "audio/webm",
 }
 
+var commonImageMimes = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".svg":  "image/svg+xml",
+	".bmp":  "image/bmp",
+	".ico":  "image/x-icon",
+}
+
 func (h *FileHandler) resolveUniqueName(ctx context.Context, parentID *string, rawName string, isFolder bool) (string, error) {
 	name := filepath.Base(rawName)
 	exists, err := h.Repo.ExistsByName(ctx, h.DriveType, parentID, name)
@@ -107,8 +119,23 @@ func (h *FileHandler) resolveUniqueName(ctx context.Context, parentID *string, r
 
 // === Endpoints ===
 
-// List returns files/folders in a parent folder (root when parent_id is omitted).
+// List returns files/folders in a parent folder (root when parent_id is omitted), or all files when all=1.
 func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("all") == "1" {
+		files, err := h.Repo.ListAllFiles(r.Context(), h.DriveType)
+		if err != nil {
+			Error(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		JSON(w, http.StatusOK, map[string]any{
+			"files":  files,
+			"total":  len(files),
+			"limit":  len(files),
+			"offset": 0,
+		}, "success")
+		return
+	}
+
 	var parentID *string
 	if raw := r.URL.Query().Get("parent_id"); raw != "" {
 		parentID = &raw
@@ -310,6 +337,9 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(filepath.Ext(record.Name))
 	contentType := allowedAudioExts[ext]
 	if contentType == "" {
+		contentType = commonImageMimes[ext]
+	}
+	if contentType == "" {
 		contentType = mime.TypeByExtension(ext)
 	}
 	if contentType == "" {
@@ -319,6 +349,9 @@ func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
 	disposition := "attachment"
 	if r.URL.Query().Get("inline") == "1" {
 		disposition = "inline"
+		if h.DriveType == "public" {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+		}
 	}
 	if disp := mime.FormatMediaType(disposition, map[string]string{"filename": filepath.Base(record.Name)}); disp != "" {
 		w.Header().Set("Content-Disposition", disp)

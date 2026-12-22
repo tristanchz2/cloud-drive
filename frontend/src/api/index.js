@@ -34,6 +34,18 @@ export function listFiles(driveType, { parentId = null, limit = 50, offset = 0 }
   return request(`/api/${driveType}/files?${params.toString()}`)
 }
 
+export function listAllGalleryFiles() {
+  return request('/api/gallery/files?all=1&limit=200')
+}
+
+export function getGalleryImageUrl(id, { download = false } = {}) {
+  const params = new URLSearchParams({ id })
+  if (!download) {
+    params.set('inline', '1')
+  }
+  return `${BASE}/api/gallery/files/download?${params.toString()}`
+}
+
 export function uploadFile(driveType, file, parentId = null, onProgress = null) {
   const formData = new FormData()
   formData.append('file', file)
