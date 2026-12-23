@@ -31,6 +31,7 @@
           <input
             ref="fileInputRef"
             type="file"
+            :accept="driveType === 'gallery' ? 'image/*' : undefined"
             multiple
             style="display: none"
             @change="onFileSelected"
@@ -159,6 +160,7 @@ const route = useRoute()
 const router = useRouter()
 const fileList = ref([])
 const total = ref(0)
+const publicBaseUrl = ref('')
 const loading = ref(false)
 const fileInputRef = ref(null)
 const folderCache = reactive(new Map())
@@ -214,6 +216,9 @@ async function loadFiles() {
     })
     const items = res.data?.files ?? []
     total.value = res.data?.total ?? 0
+    if (res.data?.public_base_url) {
+      publicBaseUrl.value = res.data.public_base_url
+    }
     for (const item of items) {
       if (item.type === 'folder') {
         folderCache.set(item.id, {
@@ -311,7 +316,7 @@ async function handleNewFolder() {
 
 async function handleDownload(row) {
   try {
-    await downloadFile(props.driveType, row)
+    await downloadFile(props.driveType, row, publicBaseUrl.value)
   } catch (err) {
     if (!handleAuthError(err)) {
       ElMessage.error(`Download failed: ${err.message}`)

@@ -15,15 +15,27 @@ type StorageDir struct {
 	IsTempDir bool
 }
 
+type R2Config struct {
+	AccountID       string
+	AccessKeyID     string
+	SecretAccessKey string
+	BucketName      string
+	PublicBaseURL   string
+}
+
+func (r R2Config) IsConfigured() bool {
+	return r.AccountID != "" && r.AccessKeyID != "" && r.SecretAccessKey != "" && r.BucketName != ""
+}
+
 type Config struct {
-	Port           string
-	DBPath         string
-	DriveStorage   StorageDir
-	GalleryStorage StorageDir
-	MusicStorage   StorageDir
-	JWTSecret      string
-	JWTTTL         time.Duration
-	AuthPass       string
+	Port         string
+	DBPath       string
+	DriveStorage StorageDir
+	MusicStorage StorageDir
+	R2           R2Config
+	JWTSecret    string
+	JWTTTL       time.Duration
+	AuthPass     string
 }
 
 func LoadStorage(envKey string) (StorageDir, error) {
@@ -96,33 +108,30 @@ func Load(envFile string) (Config, error) {
 		return Config{}, err
 	}
 
-	galleryStorage, err := LoadStorage("GALLERY_DIR")
-	if err != nil {
-		if driveStorage.IsTempDir {
-			os.RemoveAll(driveStorage.Dir)
-		}
-		return Config{}, err
-	}
-
 	musicStorage, err := LoadStorage("MUSIC_DIR")
 	if err != nil {
 		if driveStorage.IsTempDir {
 			os.RemoveAll(driveStorage.Dir)
 		}
-		if galleryStorage.IsTempDir {
-			os.RemoveAll(galleryStorage.Dir)
-		}
 		return Config{}, err
 	}
 
+	r2Cfg := R2Config{
+		AccountID:       os.Getenv("R2_ACCOUNT_ID"),
+		AccessKeyID:     os.Getenv("R2_ACCESS_KEY_ID"),
+		SecretAccessKey: os.Getenv("R2_SECRET_ACCESS_KEY"),
+		BucketName:      os.Getenv("R2_BUCKET_NAME"),
+		PublicBaseURL:   strings.TrimRight(os.Getenv("R2_PUBLIC_BASE_URL"), "/"),
+	}
+
 	return Config{
-		Port:           port,
-		DBPath:         dbPath,
-		DriveStorage:   driveStorage,
-		GalleryStorage: galleryStorage,
-		MusicStorage:   musicStorage,
-		JWTSecret:      jwtSecret,
-		JWTTTL:         jwtTTL,
-		AuthPass:       os.Getenv("AUTH_PASS"),
+		Port:         port,
+		DBPath:       dbPath,
+		DriveStorage: driveStorage,
+		MusicStorage: musicStorage,
+		R2:           r2Cfg,
+		JWTSecret:    jwtSecret,
+		JWTTTL:       jwtTTL,
+		AuthPass:     os.Getenv("AUTH_PASS"),
 	}, nil
 }

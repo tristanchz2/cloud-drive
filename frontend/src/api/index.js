@@ -1,4 +1,5 @@
 const BASE = import.meta.env.VITE_API_BASE || ''
+const ENV_R2_PUBLIC_BASE = import.meta.env.VITE_R2_PUBLIC_BASE || ''
 
 export async function request(path, options = {}) {
   const headers = { ...options.headers }
@@ -35,18 +36,94 @@ export function listFiles(driveType, { parentId = null, limit = 50, offset = 0 }
 }
 
 export function listAllGalleryFiles() {
-  return request('/api/gallery/files?all=1&limit=200')
+  return request('/api/gallery/files?all=1')
 }
 
-export function getGalleryImageUrl(id, { download = false } = {}) {
-  const params = new URLSearchParams({ id })
-  if (!download) {
-    params.set('inline', '1')
+export function buildR2ImageUrl(
+  publicBaseUrl,
+  filePath,
+  { width = 0, quality = 82, original = false } = {}
+) {
+  const base = String(publicBaseUrl || ENV_R2_PUBLIC_BASE || '').replace(/\/+$/, '')
+  const cleanPath = String(filePath || '').replace(/^\/+/, '')
+  if (!base || !cleanPath) return ''
+
+  if (original || !width) {
+    return `${base}/${cleanPath}`
   }
-  return `${BASE}/api/gallery/files/download?${params.toString()}`
+  return `${base}/cdn-cgi/image/width=${width},quality=${quality},format=auto/${cleanPath}`
 }
 
-export function uploadFile(driveType, file, parentId = null, onProgress = null) {
+export function getUploadSignature(filename, fileType) {
+  return request('/api/upload/get-signature', {
+    method: 'POST',
+    body: JSON.stringify({
+      filename,
+      file_type: fileType || '',
+    }),
+  })
+}
+
+export function putFileToR2(uploadUrl, file, onProgress = null) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', uploadUrl)
+    if (file.type) {
+      xhr.setRequestHeader('Content-Type', file.type)
+    }
+
+    if (onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) {
+          onProgress(Math.round((event.loaded / event.total) * 100))
+        }
+      }
+    }
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve()
+      } else {
+        const err = new Error(`R2 upload failed: ${xhr.status}`)
+        err.status = xhr.status
+        reject(err)
+      }
+    }
+
+    xhr.onerror = () => {
+      reject(new Error('Network error uploading to R2 (check R2 bucket CORS policy)'))
+    }
+
+    xhr.send(file)
+  })
+}
+
+export function completeGalleryUpload({ filePath, title, size = 0, parentId = null }) {
+  return request('/api/upload/complete', {
+    method: 'POST',
+    body: JSON.stringify({
+      file_path: filePath,
+      title,
+      size,
+      parent_id: parentId || null,
+    }),
+  })
+}
+
+export async function uploadFile(driveType, file, parentId = null, onProgress = null) {
+  // Gallery uploads go directly from browser -> Cloudflare R2 via presigned PUT
+  if (driveType === 'gallery') {
+    const sig = await getUploadSignature(file.name, file.type)
+    await putFileToR2(sig.upload_url, file, onProgress)
+    return completeGalleryUpload({
+      filePath: sig.file_path,
+      title: file.name,
+      size: file.size,
+      parentId,
+    })
+  }
+
+  // Personal Drive & Music Drive upload directly to VPS
   const formData = new FormData()
   formData.append('file', file)
   if (parentId) {
@@ -206,7 +283,22 @@ export function getStreamUrl(driveType, id) {
   return `${BASE}/api/${driveType}/files/download?${params.toString()}`
 }
 
-export async function downloadFile(driveType, item) {
+export async function downloadFile(driveType, item, publicBaseUrl = '') {
+  if (driveType === 'gallery' && item.file_path) {
+    const r2Url = buildR2ImageUrl(publicBaseUrl, item.file_path, { original: true })
+    if (r2Url) {
+      const link = document.createElement('a')
+      link.href = r2Url
+      link.target = '_blank'
+      link.rel = 'noopener'
+      link.download = item.name || 'image'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      return
+    }
+  }
+
   const blob = await fetchFileBlob(driveType, item.id)
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

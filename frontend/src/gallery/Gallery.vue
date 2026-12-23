@@ -57,11 +57,11 @@
           <img
             class="gallery-card__img"
             :class="{ 'gallery-card__img--loaded': loadedMap[img.id] }"
-            :src="getImageUrl(img.id)"
+            :src="getThumbUrl(img)"
             :alt="img.name"
             loading="lazy"
             @load="onImageLoad($event, img.id)"
-            @error="onImageError(img.id)"
+            @error="onThumbError(img)"
           />
           <div class="gallery-card__overlay">
             <span class="gallery-card__title" :title="img.name">
@@ -96,8 +96,10 @@
         <div class="lightbox__actions">
           <a
             class="lightbox__btn"
-            :href="getDownloadUrl(activeImage.id)"
+            :href="getOriginalUrl(activeImage)"
             :download="activeImage.name"
+            target="_blank"
+            rel="noopener"
           >
             Download
           </a>
@@ -120,8 +122,9 @@
       <div class="lightbox__stage" @click.self="closePreview">
         <img
           class="lightbox__img"
-          :src="getImageUrl(activeImage.id)"
+          :src="getLightboxUrl(activeImage)"
           :alt="activeImage.name"
+          @error="onLightboxError(activeImage)"
         />
       </div>
 
@@ -142,17 +145,20 @@
 import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listAllGalleryFiles, getGalleryImageUrl } from '@/api'
+import { listAllGalleryFiles, buildR2ImageUrl } from '@/api'
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|svg|bmp)$/i
 const DEFAULT_RATIO = 1.35
 
 const router = useRouter()
 const rawFiles = ref([])
+const publicBaseUrl = ref('')
 const loading = ref(true)
 const ratios = reactive({})
 const loadedMap = reactive({})
 const failedMap = reactive({})
+const rawUrlFallbackMap = reactive({})
+const lightboxRawFallbackMap = reactive({})
 const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
 const previewIndex = ref(-1)
 
@@ -160,7 +166,8 @@ const images = computed(() =>
   rawFiles.value.filter(
     (item) =>
       item.type === 'file' &&
-      IMAGE_EXT_RE.test(item.name || '') &&
+      Boolean(item.file_path) &&
+      IMAGE_EXT_RE.test(item.file_path || item.name || '') &&
       !failedMap[item.id]
   )
 )
@@ -228,12 +235,32 @@ function handleResize() {
   }
 }
 
-function getImageUrl(id) {
-  return getGalleryImageUrl(id)
+function getThumbUrl(img) {
+  if (rawUrlFallbackMap[img.id]) {
+    return buildR2ImageUrl(publicBaseUrl.value, img.file_path, { original: true })
+  }
+  // Cloudflare edge real-time thumbnail transformation (WebP/AVIF, width=800, quality=82)
+  return buildR2ImageUrl(publicBaseUrl.value, img.file_path, {
+    width: 800,
+    quality: 82,
+  })
 }
 
-function getDownloadUrl(id) {
-  return getGalleryImageUrl(id, { download: true })
+function getLightboxUrl(img) {
+  if (!img) return ''
+  if (lightboxRawFallbackMap[img.id] || rawUrlFallbackMap[img.id]) {
+    return buildR2ImageUrl(publicBaseUrl.value, img.file_path, { original: true })
+  }
+  // Cloudflare edge 1920px preview transformation
+  return buildR2ImageUrl(publicBaseUrl.value, img.file_path, {
+    width: 1920,
+    quality: 85,
+  })
+}
+
+function getOriginalUrl(img) {
+  if (!img) return ''
+  return buildR2ImageUrl(publicBaseUrl.value, img.file_path, { original: true })
 }
 
 function onImageLoad(event, id) {
@@ -244,8 +271,20 @@ function onImageLoad(event, id) {
   loadedMap[id] = true
 }
 
-function onImageError(id) {
-  failedMap[id] = true
+function onThumbError(img) {
+  // If Cloudflare Image Transformations (/cdn-cgi/image/) isn't enabled on the domain yet,
+  // fall back once to the direct R2 object URL before marking the image failed.
+  if (!rawUrlFallbackMap[img.id]) {
+    rawUrlFallbackMap[img.id] = true
+    return
+  }
+  failedMap[img.id] = true
+}
+
+function onLightboxError(img) {
+  if (img && !lightboxRawFallbackMap[img.id]) {
+    lightboxRawFallbackMap[img.id] = true
+  }
 }
 
 function formatTitle(name) {
@@ -257,6 +296,9 @@ async function loadGallery() {
   loading.value = true
   try {
     const res = await listAllGalleryFiles()
+    if (res.data && res.data.public_base_url) {
+      publicBaseUrl.value = res.data.public_base_url
+    }
     rawFiles.value = (res.data && res.data.files) || []
   } catch (err) {
     ElMessage.error(`Failed to load gallery: ${err.message}`)

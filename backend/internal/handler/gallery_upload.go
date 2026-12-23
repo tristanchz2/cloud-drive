@@ -1,0 +1,192 @@
+package handler
+
+import (
+	"cloud-drive/internal/repository"
+	"cloud-drive/internal/storage"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+var allowedGalleryImageExts = map[string]string{
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".png":  "image/png",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+	".avif": "image/avif",
+	".svg":  "image/svg+xml",
+	".bmp":  "image/bmp",
+}
+
+var mimeToImageExt = map[string]string{
+	"image/jpeg":    ".jpg",
+	"image/png":     ".png",
+	"image/gif":     ".gif",
+	"image/webp":    ".webp",
+	"image/avif":    ".avif",
+	"image/svg+xml": ".svg",
+	"image/bmp":     ".bmp",
+}
+
+type GalleryUploadHandler struct {
+	R2   *storage.R2Storage
+	Repo *repository.FileRepository
+}
+
+func NewGalleryUploadHandler(r2 *storage.R2Storage, repo *repository.FileRepository) *GalleryUploadHandler {
+	return &GalleryUploadHandler{
+		R2:   r2,
+		Repo: repo,
+	}
+}
+
+// GetSignature returns a short-lived Cloudflare R2 presigned PUT URL and target object path.
+func (h *GalleryUploadHandler) GetSignature(w http.ResponseWriter, r *http.Request) {
+	if h.R2 == nil {
+		Error(w, http.StatusInternalServerError, "R2 storage is not configured in .env")
+		return
+	}
+
+	var req struct {
+		Filename string `json:"filename"`
+		FileType string `json:"file_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(strings.TrimSpace(req.Filename)))
+	contentType := strings.ToLower(strings.TrimSpace(req.FileType))
+	if ext == "" && contentType != "" {
+		ext = mimeToImageExt[contentType]
+	}
+
+	expectedMime, ok := allowedGalleryImageExts[ext]
+	if !ok {
+		Error(w, http.StatusBadRequest, "unsupported image format")
+		return
+	}
+	if contentType == "" {
+		contentType = expectedMime
+	}
+
+	filePath := fmt.Sprintf("images/%s%s", uuid.NewString(), ext)
+	uploadURL, err := h.R2.PresignPut(r.Context(), filePath, contentType, 10*time.Minute)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to sign R2 upload url: "+err.Error())
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(map[string]any{
+		"code":       http.StatusOK,
+		"upload_url": uploadURL,
+		"file_path":  filePath,
+	})
+}
+
+func (h *GalleryUploadHandler) resolveGalleryName(ctx context.Context, parentID *string, rawName string) (string, error) {
+	name := filepath.Base(rawName)
+	exists, err := h.Repo.ExistsByName(ctx, "public", parentID, name)
+	if err != nil {
+		return "", err
+	}
+	if !exists {
+		return name, nil
+	}
+
+	ext := filepath.Ext(name)
+	stem := strings.TrimSuffix(name, ext)
+	for i := 1; ; i++ {
+		candidate := fmt.Sprintf("%s (%d)%s", stem, i, ext)
+		exists, err := h.Repo.ExistsByName(ctx, "public", parentID, candidate)
+		if err != nil {
+			return "", err
+		}
+		if !exists {
+			return candidate, nil
+		}
+	}
+}
+
+// Complete records a direct-to-R2 uploaded image's base path and metadata in SQLite.
+func (h *GalleryUploadHandler) Complete(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		FilePath string  `json:"file_path"`
+		Title    string  `json:"title"`
+		Size     int64   `json:"size"`
+		ParentID *string `json:"parent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	cleanKey := strings.TrimPrefix(strings.TrimSpace(req.FilePath), "/")
+	if !strings.HasPrefix(cleanKey, "images/") || strings.Contains(cleanKey, "..") || strings.Contains(cleanKey, "\\") {
+		Error(w, http.StatusBadRequest, "invalid file_path")
+		return
+	}
+	ext := strings.ToLower(filepath.Ext(cleanKey))
+	if _, ok := allowedGalleryImageExts[ext]; !ok {
+		Error(w, http.StatusBadRequest, "invalid image extension in file_path")
+		return
+	}
+
+	var parentID *string
+	if req.ParentID != nil && strings.TrimSpace(*req.ParentID) != "" {
+		pid := strings.TrimSpace(*req.ParentID)
+		parent, err := h.Repo.GetByID(r.Context(), pid)
+		if err != nil || parent.DriveType != "public" || parent.Type != "folder" {
+			Error(w, http.StatusBadRequest, "invalid parent folder")
+			return
+		}
+		parentID = &pid
+	}
+
+	rawTitle := strings.TrimSpace(req.Title)
+	if rawTitle == "" {
+		rawTitle = filepath.Base(cleanKey)
+	} else if filepath.Ext(rawTitle) == "" {
+		rawTitle += ext
+	}
+
+	uniqueName, err := h.resolveGalleryName(r.Context(), parentID, rawTitle)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	id, err := newID()
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to generate id")
+		return
+	}
+
+	record := &repository.File{
+		ID:          id,
+		DriveType:   "public",
+		ParentID:    parentID,
+		Name:        uniqueName,
+		Type:        "file",
+		Size:        req.Size,
+		FilePath:    cleanKey,
+		StoragePath: cleanKey,
+	}
+
+	if err := h.Repo.Create(r.Context(), record); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, record, "completed")
+}

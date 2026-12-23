@@ -19,9 +19,11 @@ import (
 )
 
 type FileHandler struct {
-	Store     storage.Storage
-	Repo      *repository.FileRepository
-	DriveType string
+	Store         storage.Storage
+	R2            *storage.R2Storage
+	PublicBaseURL string
+	Repo          *repository.FileRepository
+	DriveType     string
 }
 
 func NewFileHandler(store storage.Storage, repo *repository.FileRepository, driveType string) *FileHandler {
@@ -29,6 +31,15 @@ func NewFileHandler(store storage.Storage, repo *repository.FileRepository, driv
 		Store:     store,
 		Repo:      repo,
 		DriveType: driveType,
+	}
+}
+
+func NewGalleryFileHandler(r2 *storage.R2Storage, publicBaseURL string, repo *repository.FileRepository) *FileHandler {
+	return &FileHandler{
+		R2:            r2,
+		PublicBaseURL: publicBaseURL,
+		Repo:          repo,
+		DriveType:     "public",
 	}
 }
 
@@ -127,12 +138,16 @@ func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		JSON(w, http.StatusOK, map[string]any{
+		payload := map[string]any{
 			"files":  files,
 			"total":  len(files),
 			"limit":  len(files),
 			"offset": 0,
-		}, "success")
+		}
+		if h.PublicBaseURL != "" {
+			payload["public_base_url"] = h.PublicBaseURL
+		}
+		JSON(w, http.StatusOK, payload, "success")
 		return
 	}
 
@@ -167,12 +182,16 @@ func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	JSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"files":  files,
 		"total":  total,
 		"limit":  limit,
 		"offset": offset,
-	}, "success")
+	}
+	if h.PublicBaseURL != "" {
+		payload["public_base_url"] = h.PublicBaseURL
+	}
+	JSON(w, http.StatusOK, payload, "success")
 }
 
 // Upload saves file content by SHA-256 hash on disk and records metadata in the DB.
@@ -389,6 +408,10 @@ func (h *FileHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if err := h.Repo.SoftDelete(r.Context(), id); err != nil {
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+
+	if h.R2 != nil && record.Type == "file" && strings.HasPrefix(record.StoragePath, "images/") {
+		_ = h.R2.DeleteObject(r.Context(), record.StoragePath)
 	}
 
 	JSON(w, http.StatusOK, nil, "deleted")

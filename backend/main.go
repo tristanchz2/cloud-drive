@@ -69,7 +69,6 @@ func migrateFilesCheckConstraint(db *sql.DB) error {
 }
 
 func main() {
-	// load the env file
 	cfg, err := config.Load(".env")
 	if err != nil {
 		log.Fatalf("Failed to load config: %v", err)
@@ -82,13 +81,6 @@ func main() {
 		fmt.Printf("Using persistent drive storage: %s\n", cfg.DriveStorage.Dir)
 	}
 
-	if cfg.GalleryStorage.IsTempDir {
-		defer os.RemoveAll(cfg.GalleryStorage.Dir)
-		fmt.Printf("Using ephemeral gallery temp storage: %s (auto-deleted on exit)\n", cfg.GalleryStorage.Dir)
-	} else {
-		fmt.Printf("Using persistent gallery storage: %s\n", cfg.GalleryStorage.Dir)
-	}
-
 	if cfg.MusicStorage.IsTempDir {
 		defer os.RemoveAll(cfg.MusicStorage.Dir)
 		fmt.Printf("Using ephemeral music temp storage: %s (auto-deleted on exit)\n", cfg.MusicStorage.Dir)
@@ -96,11 +88,23 @@ func main() {
 		fmt.Printf("Using persistent music storage: %s\n", cfg.MusicStorage.Dir)
 	}
 
+	var r2Store *storage.R2Storage
+	if cfg.R2.IsConfigured() {
+		r2Store, err = storage.NewR2Storage(context.Background(), cfg.R2)
+		if err != nil {
+			log.Fatalf("Failed to initialize Cloudflare R2 client: %v", err)
+		}
+		fmt.Printf("Using Cloudflare R2 gallery bucket: %s (public base: %s)\n", cfg.R2.BucketName, cfg.R2.PublicBaseURL)
+	} else {
+		fmt.Println("Warning: Cloudflare R2 env variables are not filled yet; gallery uploads will be disabled until configured")
+	}
+
 	// init SQLite database and apply schema
 	db, err := sql.Open("sqlite", cfg.DBPath)
 	if err != nil {
 		log.Fatalf("Failed to open database: %v", err)
 	}
+	db.SetMaxOpenConns(1)
 	defer db.Close()
 
 	if err := migrateFilesCheckConstraint(db); err != nil {
@@ -110,15 +114,10 @@ func main() {
 		log.Fatalf("Failed to initialize schema: %v", err)
 	}
 
-	// new the storages
+	// new local storages (Personal Drive & Music Drive only)
 	driveStore, err := storage.NewLocalStorage(cfg.DriveStorage.Dir)
 	if err != nil {
 		log.Fatalf("Failed to initialize drive storage: %v", err)
-	}
-
-	galleryStore, err := storage.NewLocalStorage(cfg.GalleryStorage.Dir)
-	if err != nil {
-		log.Fatalf("Failed to initialize gallery storage: %v", err)
 	}
 
 	musicStore, err := storage.NewLocalStorage(cfg.MusicStorage.Dir)
@@ -126,26 +125,25 @@ func main() {
 		log.Fatalf("Failed to initialize music storage: %v", err)
 	}
 
-	// new the dependencies
+	// new dependencies
 	fileRepo := repository.NewFileRepository(db)
 	playlistRepo := repository.NewPlaylistRepository(db)
 	driveHandler := handler.NewFileHandler(driveStore, fileRepo, "private")
-	galleryHandler := handler.NewFileHandler(galleryStore, fileRepo, "public")
+	galleryHandler := handler.NewGalleryFileHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo)
+	galleryUploadHandler := handler.NewGalleryUploadHandler(r2Store, fileRepo)
 	musicHandler := handler.NewFileHandler(musicStore, fileRepo, "music")
 	playlistHandler := handler.NewPlaylistHandler(playlistRepo)
 	authHandler := handler.NewAuthHandler(&cfg)
 
-	// init the router and register
+	// init router and register routes
 	mux := http.NewServeMux()
-	router.Register(mux, driveHandler, galleryHandler, musicHandler, playlistHandler, authHandler, cfg.JWTSecret)
+	router.Register(mux, driveHandler, galleryHandler, musicHandler, galleryUploadHandler, playlistHandler, authHandler, cfg.JWTSecret)
 
-	// init the web service
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,
 		Handler: middleware.CORS(mux),
 	}
 
-	// start in goroutine
 	go func() {
 		fmt.Printf("Server listening on http://localhost:%s\n", cfg.Port)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {

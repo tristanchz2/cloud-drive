@@ -8,16 +8,23 @@ import (
 )
 
 type File struct {
-	ID          string     `json:"id"`
-	DriveType   string     `json:"drive_type"`
-	ParentID    *string    `json:"parent_id"`    // 'nil' means root
-	Name        string     `json:"name"`
-	Type        string     `json:"type"`         // "file" or "folder"
-	Size        int64      `json:"size"`
-	StoragePath string     `json:"-"`
-	IsDeleted   bool       `json:"-"`
-	CreatedAt   time.Time  `json:"created_at"`
-	UpdatedAt   time.Time  `json:"updated_at"`
+	ID          string    `json:"id"`
+	DriveType   string    `json:"drive_type"`
+	ParentID    *string   `json:"parent_id"` // 'nil' means root
+	Name        string    `json:"name"`
+	Type        string    `json:"type"` // "file" or "folder"
+	Size        int64     `json:"size"`
+	FilePath    string    `json:"file_path,omitempty"`
+	StoragePath string    `json:"-"`
+	IsDeleted   bool      `json:"-"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func populateFilePath(f *File) {
+	if f.DriveType == "public" && f.Type == "file" && strings.HasPrefix(f.StoragePath, "images/") {
+		f.FilePath = f.StoragePath
+	}
 }
 
 type FileRepository struct {
@@ -47,6 +54,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 			WHERE drive_type = ?
 			  AND parent_id IS NULL
 			  AND is_deleted = 0
+			  AND (drive_type != 'public' OR type = 'folder' OR storage_path LIKE 'images/%')
 			ORDER BY type DESC, name ASC
 			LIMIT ? OFFSET ?
 		`, driveType, limit, offset)
@@ -57,6 +65,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 			WHERE drive_type = ?
 			  AND parent_id = ?
 			  AND is_deleted = 0
+			  AND (drive_type != 'public' OR type = 'folder' OR storage_path LIKE 'images/%')
 			ORDER BY type DESC, name ASC
 			LIMIT ? OFFSET ?
 		`, driveType, *parentID, limit, offset)
@@ -72,6 +81,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
+		populateFilePath(&f)
 		files = append(files, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -87,6 +97,7 @@ func (r *FileRepository) ListAllFiles(ctx context.Context, driveType string) ([]
 		WHERE drive_type = ?
 		  AND type = 'file'
 		  AND is_deleted = 0
+		  AND (drive_type != 'public' OR storage_path LIKE 'images/%')
 		ORDER BY created_at DESC, name ASC
 	`, driveType)
 	if err != nil {
@@ -100,6 +111,7 @@ func (r *FileRepository) ListAllFiles(ctx context.Context, driveType string) ([]
 		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
+		populateFilePath(&f)
 		files = append(files, f)
 	}
 	if err := rows.Err(); err != nil {
@@ -115,12 +127,18 @@ func (r *FileRepository) CountByParent(ctx context.Context, driveType string, pa
 	if parentID == nil {
 		err = r.db.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM files
-			WHERE drive_type = ? AND parent_id IS NULL AND is_deleted = 0
+			WHERE drive_type = ?
+			  AND parent_id IS NULL
+			  AND is_deleted = 0
+			  AND (drive_type != 'public' OR type = 'folder' OR storage_path LIKE 'images/%')
 		`, driveType).Scan(&count)
 	} else {
 		err = r.db.QueryRowContext(ctx, `
 			SELECT COUNT(*) FROM files
-			WHERE drive_type = ? AND parent_id = ? AND is_deleted = 0
+			WHERE drive_type = ?
+			  AND parent_id = ?
+			  AND is_deleted = 0
+			  AND (drive_type != 'public' OR type = 'folder' OR storage_path LIKE 'images/%')
 		`, driveType, *parentID).Scan(&count)
 	}
 	return count, err
@@ -136,6 +154,7 @@ func (r *FileRepository) GetByID(ctx context.Context, id string) (*File, error) 
 	if err != nil {
 		return nil, err
 	}
+	populateFilePath(&f)
 	return &f, nil
 }
 
