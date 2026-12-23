@@ -45,8 +45,8 @@
         <p>Photos uploaded to the gallery drive will appear here.</p>
       </div>
 
-      <!-- Baidu / Google Images justified flex-row layout -->
-      <div v-else class="justified-grid animate__animated animate__fadeIn">
+      <!-- Area-balanced proportional flow: starts top-left, never crops, independent heights -->
+      <div v-else class="gallery-flow animate__animated animate__fadeIn">
         <div
           v-for="(img, index) in images"
           :key="img.id"
@@ -54,7 +54,6 @@
           :style="getCardStyle(img.id)"
           @click="openPreview(index)"
         >
-          <i class="gallery-card__spacer" :style="getSpacerStyle(img.id)"></i>
           <img
             class="gallery-card__img"
             :class="{ 'gallery-card__img--loaded': loadedMap[img.id] }"
@@ -65,10 +64,11 @@
             @error="onImageError(img.id)"
           />
           <div class="gallery-card__overlay">
-            <span class="gallery-card__title" :title="img.name">{{ formatTitle(img.name) }}</span>
+            <span class="gallery-card__title" :title="img.name">
+              {{ formatTitle(img.name) }}
+            </span>
           </div>
         </div>
-        <div class="justified-grid__spacer"></div>
       </div>
     </main>
 
@@ -85,7 +85,7 @@
       </p>
     </footer>
 
-    <!-- Fullscreen Lightbox Preview -->
+    <!-- Fullscreen Lightbox Preview (full uncropped image) -->
     <div
       v-if="activeImage"
       class="lightbox"
@@ -145,8 +145,6 @@ import { ElMessage } from 'element-plus'
 import { listAllGalleryFiles, getGalleryImageUrl } from '@/api'
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|svg|bmp)$/i
-const MIN_RATIO = 0.55
-const MAX_RATIO = 2.5
 const DEFAULT_RATIO = 1.35
 
 const router = useRouter()
@@ -155,7 +153,7 @@ const loading = ref(true)
 const ratios = reactive({})
 const loadedMap = reactive({})
 const failedMap = reactive({})
-const baseRowHeight = ref(getResponsiveRowHeight())
+const viewportWidth = ref(typeof window !== 'undefined' ? window.innerWidth : 1280)
 const previewIndex = ref(-1)
 
 const images = computed(() =>
@@ -174,36 +172,59 @@ const activeImage = computed(() => {
   return images.value[previewIndex.value]
 })
 
-function getResponsiveRowHeight() {
-  if (typeof window === 'undefined') return 210
-  if (window.innerWidth <= 600) return 145
-  if (window.innerWidth <= 960) return 180
-  return 215
-}
-
-function handleResize() {
-  baseRowHeight.value = getResponsiveRowHeight()
-}
-
-function getClampedRatio(id) {
-  const r = ratios[id] || DEFAULT_RATIO
-  return Math.min(MAX_RATIO, Math.max(MIN_RATIO, r))
-}
-
-function getCardStyle(id) {
-  const r = getClampedRatio(id)
-  const width = Math.round(r * baseRowHeight.value)
-  const grow = Math.round(r * 100)
+function getSizeLimits() {
+  const vw = viewportWidth.value
+  if (vw <= 600) {
+    return {
+      targetArea: 42000,
+      maxW: Math.max(220, vw - 32),
+      maxH: 270,
+    }
+  }
+  if (vw <= 960) {
+    return {
+      targetArea: 68000,
+      maxW: 375,
+      maxH: 310,
+    }
+  }
   return {
-    width: `${width}px`,
-    flexGrow: String(grow),
+    targetArea: 92000,
+    maxW: 430,
+    maxH: 350,
   }
 }
 
-function getSpacerStyle(id) {
-  const r = getClampedRatio(id)
+/**
+ * Scales ("zooms") every image proportionally—without ever cropping—so that:
+ * 1. Vertical and horizontal images share roughly equal visual pixel area (~68,000 px² on desktop)
+ * 2. Neither width nor height exceeds maxW / maxH
+ */
+function getCardStyle(id) {
+  const r = ratios[id] || DEFAULT_RATIO
+  const { targetArea, maxW, maxH } = getSizeLimits()
+
+  let w = Math.sqrt(targetArea * r)
+  let h = Math.sqrt(targetArea / r)
+
+  if (h > maxH) {
+    h = maxH
+    w = h * r
+  }
+  if (w > maxW) {
+    w = maxW
+    h = w / r
+  }
+
   return {
-    paddingBottom: `${((1 / r) * 100).toFixed(2)}%`,
+    width: `${Math.round(w)}px`,
+    height: `${Math.round(h)}px`,
+  }
+}
+
+function handleResize() {
+  if (typeof window !== 'undefined') {
+    viewportWidth.value = window.innerWidth
   }
 }
 
@@ -528,26 +549,21 @@ $muted: #8b7a9e;
   }
 }
 
-// Justified row layout (Baidu / Google Images style)
-// Uses margin instead of flex gap and padding-bottom instead of aspect-ratio for Chrome 78 support
-.justified-grid {
+// Left-aligned wrapping flow where each card keeps its own exact w × h (no flex-grow, no row stretching)
+.gallery-flow {
   display: flex;
   flex-wrap: wrap;
-  margin: -6px;
-
-  &__spacer {
-    flex-grow: 999999;
-    height: 0;
-  }
+  align-items: flex-start;
+  margin: -7px;
 }
 
 .gallery-card {
   position: relative;
-  margin: 6px;
+  flex: 0 0 auto;
+  margin: 7px;
   border-radius: 12px;
   overflow: hidden;
   background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 182, 217, 0.28);
   box-shadow: 0 4px 14px rgba(74, 63, 92, 0.06);
   cursor: pointer;
   transition: transform 0.25s ease, box-shadow 0.25s ease;
@@ -557,7 +573,7 @@ $muted: #8b7a9e;
     box-shadow: 0 12px 26px rgba(255, 142, 199, 0.22);
 
     .gallery-card__img {
-      transform: scale(1.03);
+      transform: scale(1.025);
     }
 
     .gallery-card__overlay {
@@ -565,17 +581,10 @@ $muted: #8b7a9e;
     }
   }
 
-  &__spacer {
-    display: block;
-  }
-
   &__img {
-    position: absolute;
-    top: 0;
-    left: 0;
+    display: block;
     width: 100%;
     height: 100%;
-    object-fit: cover;
     opacity: 0;
     transition: opacity 0.3s ease, transform 0.35s ease;
 
@@ -619,7 +628,7 @@ $muted: #8b7a9e;
   a {
     color: $blue-dark;
     text-decoration: none;
-    font-weight: 500;
+    font-weight: 600;
 
     &:hover {
       text-decoration: underline;
@@ -633,7 +642,7 @@ $muted: #8b7a9e;
 
   &__qq {
     color: $text;
-    font-weight: 500;
+    font-weight: 600;
   }
 }
 
