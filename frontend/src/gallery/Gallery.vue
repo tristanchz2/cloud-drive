@@ -239,7 +239,11 @@ function getThumbUrl(img) {
   if (rawUrlFallbackMap[img.id]) {
     return buildR2ImageUrl(publicBaseUrl.value, img.file_path, { original: true })
   }
-  // Cloudflare edge real-time thumbnail transformation (WebP/AVIF, width=800, quality=82)
+  // If pre-generated thumbnail exists in R2 (thumbnail=1), load it directly without CF transform
+  if (img.thumbnail) {
+    return buildR2ImageUrl(publicBaseUrl.value, img.file_path, { thumbnail: true })
+  }
+  // Otherwise use Cloudflare edge real-time thumbnail transformation
   return buildR2ImageUrl(publicBaseUrl.value, img.file_path, {
     width: 800,
     quality: 82,

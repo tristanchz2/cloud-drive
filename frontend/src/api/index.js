@@ -39,14 +39,30 @@ export function listAllGalleryFiles() {
   return request('/api/gallery/files?all=1')
 }
 
+export function deriveR2ThumbnailPath(filePath) {
+  const cleanPath = String(filePath || '').replace(/^\/+/, '')
+  if (!cleanPath.startsWith('images/')) return ''
+  const rel = cleanPath.slice('images/'.length)
+  const dotIdx = rel.lastIndexOf('.')
+  const stem = dotIdx !== -1 ? rel.slice(0, dotIdx) : rel
+  return `thumbnails/${stem}.webp`
+}
+
 export function buildR2ImageUrl(
   publicBaseUrl,
   filePath,
-  { width = 0, quality = 82, original = false } = {}
+  { width = 0, quality = 82, original = false, thumbnail = false } = {}
 ) {
   const base = String(publicBaseUrl || ENV_R2_PUBLIC_BASE || '').replace(/\/+$/, '')
   const cleanPath = String(filePath || '').replace(/^\/+/, '')
   if (!base || !cleanPath) return ''
+
+  if (thumbnail) {
+    const thumbPath = deriveR2ThumbnailPath(cleanPath)
+    if (thumbPath) {
+      return `${base}/${thumbPath}`
+    }
+  }
 
   if (original || !width) {
     return `${base}/${cleanPath}`

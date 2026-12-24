@@ -55,8 +55,9 @@ func (h *GalleryUploadHandler) GetSignature(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Filename string `json:"filename"`
-		FileType string `json:"file_type"`
+		Filename         string `json:"filename"`
+		FileType         string `json:"file_type"`
+		IncludeThumbnail bool   `json:"include_thumbnail"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid request body")
@@ -85,13 +86,26 @@ func (h *GalleryUploadHandler) GetSignature(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]any{
+	res := map[string]any{
 		"code":       http.StatusOK,
 		"upload_url": uploadURL,
 		"file_path":  filePath,
-	})
+	}
+
+	if req.IncludeThumbnail {
+		thumbPath := repository.DeriveThumbnailPath(filePath)
+		thumbUploadURL, err := h.R2.PresignPut(r.Context(), thumbPath, "image/webp", 10*time.Minute)
+		if err != nil {
+			Error(w, http.StatusInternalServerError, "failed to sign R2 thumbnail upload url: "+err.Error())
+			return
+		}
+		res["thumbnail_path"] = thumbPath
+		res["thumbnail_upload_url"] = thumbUploadURL
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	json.NewEncoder(w).Encode(res)
 }
 
 func (h *GalleryUploadHandler) resolveGalleryName(ctx context.Context, parentID *string, rawName string) (string, error) {
@@ -121,10 +135,11 @@ func (h *GalleryUploadHandler) resolveGalleryName(ctx context.Context, parentID 
 // Complete records a direct-to-R2 uploaded image's base path and metadata in SQLite.
 func (h *GalleryUploadHandler) Complete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		FilePath string  `json:"file_path"`
-		Title    string  `json:"title"`
-		Size     int64   `json:"size"`
-		ParentID *string `json:"parent_id"`
+		FilePath  string  `json:"file_path"`
+		Title     string  `json:"title"`
+		Size      int64   `json:"size"`
+		ParentID  *string `json:"parent_id"`
+		Thumbnail bool    `json:"thumbnail"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid request body")
@@ -180,6 +195,7 @@ func (h *GalleryUploadHandler) Complete(w http.ResponseWriter, r *http.Request) 
 		Type:        "file",
 		Size:        req.Size,
 		FilePath:    cleanKey,
+		Thumbnail:   req.Thumbnail,
 		StoragePath: cleanKey,
 	}
 

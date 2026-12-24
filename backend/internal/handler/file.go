@@ -412,6 +412,11 @@ func (h *FileHandler) Delete(w http.ResponseWriter, r *http.Request) {
 
 	if h.R2 != nil && record.Type == "file" && strings.HasPrefix(record.StoragePath, "images/") {
 		_ = h.R2.DeleteObject(r.Context(), record.StoragePath)
+		if record.Thumbnail {
+			if thumbKey := repository.DeriveThumbnailPath(record.StoragePath); thumbKey != "" {
+				_ = h.R2.DeleteObject(r.Context(), thumbKey)
+			}
+		}
 	}
 
 	JSON(w, http.StatusOK, nil, "deleted")

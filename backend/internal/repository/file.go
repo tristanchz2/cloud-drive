@@ -15,6 +15,7 @@ type File struct {
 	Type        string    `json:"type"` // "file" or "folder"
 	Size        int64     `json:"size"`
 	FilePath    string    `json:"file_path,omitempty"`
+	Thumbnail   bool      `json:"thumbnail,omitempty"`
 	StoragePath string    `json:"-"`
 	IsDeleted   bool      `json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -27,6 +28,19 @@ func populateFilePath(f *File) {
 	}
 }
 
+// DeriveThumbnailPath infers the deterministic R2 thumbnail key from images/<uuid>.<ext>.
+func DeriveThumbnailPath(storagePath string) string {
+	clean := strings.TrimPrefix(strings.TrimSpace(storagePath), "/")
+	if !strings.HasPrefix(clean, "images/") {
+		return ""
+	}
+	rel := strings.TrimPrefix(clean, "images/")
+	if idx := strings.LastIndex(rel, "."); idx != -1 {
+		rel = rel[:idx]
+	}
+	return "thumbnails/" + rel + ".webp"
+}
+
 type FileRepository struct {
 	db *sql.DB
 }
@@ -37,9 +51,9 @@ func NewFileRepository(db *sql.DB) *FileRepository {
 
 func (r *FileRepository) Create(ctx context.Context, f *File) error {
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO files (id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'))
-	`, f.ID, f.DriveType, f.ParentID, f.Name, f.Type, f.Size, f.StoragePath)
+		INSERT INTO files (id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, datetime('now'), datetime('now'))
+	`, f.ID, f.DriveType, f.ParentID, f.Name, f.Type, f.Size, f.StoragePath, f.Thumbnail)
 	return err
 }
 
@@ -49,7 +63,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 
 	if parentID == nil {
 		rows, err = r.db.QueryContext(ctx, `
-			SELECT id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at
+			SELECT id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at
 			FROM files
 			WHERE drive_type = ?
 			  AND parent_id IS NULL
@@ -60,7 +74,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 		`, driveType, limit, offset)
 	} else {
 		rows, err = r.db.QueryContext(ctx, `
-			SELECT id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at
+			SELECT id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at
 			FROM files
 			WHERE drive_type = ?
 			  AND parent_id = ?
@@ -78,7 +92,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 	files := make([]File, 0)
 	for rows.Next() {
 		var f File
-		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.Thumbnail, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
 		populateFilePath(&f)
@@ -92,7 +106,7 @@ func (r *FileRepository) ListByParent(ctx context.Context, driveType string, par
 
 func (r *FileRepository) ListAllFiles(ctx context.Context, driveType string) ([]File, error) {
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at
+		SELECT id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at
 		FROM files
 		WHERE drive_type = ?
 		  AND type = 'file'
@@ -108,7 +122,7 @@ func (r *FileRepository) ListAllFiles(ctx context.Context, driveType string) ([]
 	files := make([]File, 0)
 	for rows.Next() {
 		var f File
-		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.Thumbnail, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
 			return nil, err
 		}
 		populateFilePath(&f)
@@ -147,10 +161,10 @@ func (r *FileRepository) CountByParent(ctx context.Context, driveType string, pa
 func (r *FileRepository) GetByID(ctx context.Context, id string) (*File, error) {
 	var f File
 	err := r.db.QueryRowContext(ctx, `
-		SELECT id, drive_type, parent_id, name, type, size, storage_path, is_deleted, created_at, updated_at
+		SELECT id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at
 		FROM files
 		WHERE id = ? AND is_deleted = 0
-	`, id).Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt)
+	`, id).Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.Thumbnail, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}

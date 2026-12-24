@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS files (
   type          TEXT NOT NULL CHECK(type IN ('file', 'folder')),
   size          INTEGER DEFAULT 0,
   storage_path  TEXT NOT NULL,
+  thumbnail     INTEGER NOT NULL DEFAULT 0,
   is_deleted    INTEGER DEFAULT 0,
   created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at    DATETIME DEFAULT CURRENT_TIMESTAMP
