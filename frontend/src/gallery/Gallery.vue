@@ -22,7 +22,7 @@
         <div class="gallery-header__right">
           <span v-if="!loading" class="photo-count">
             <span class="photo-count__dot"></span>
-            {{ images.length }} {{ images.length === 1 ? 'photo' : 'photos' }}
+            {{ displayCount }} {{ displayCount === 1 ? 'photo' : 'photos' }}
           </span>
           <el-button round size="small" class="home-btn" @click="goHome">
             ← Home
@@ -46,30 +46,42 @@
       </div>
 
       <!-- Area-balanced proportional flow: starts top-left, never crops, independent heights -->
-      <div v-else class="gallery-flow animate__animated animate__fadeIn">
-        <div
-          v-for="(img, index) in images"
-          :key="img.id"
-          class="gallery-card"
-          :style="getCardStyle(img.id)"
-          @click="openPreview(index)"
-        >
-          <img
-            class="gallery-card__img"
-            :class="{ 'gallery-card__img--loaded': loadedMap[img.id] }"
-            :src="getThumbUrl(img)"
-            :alt="img.name"
-            loading="lazy"
-            @load="onImageLoad($event, img.id)"
-            @error="onThumbError(img)"
-          />
-          <div class="gallery-card__overlay">
-            <span class="gallery-card__title" :title="img.name">
-              {{ formatTitle(img.name) }}
-            </span>
+      <template v-else>
+        <div class="gallery-flow animate__animated animate__fadeIn">
+          <div
+            v-for="(img, index) in images"
+            :key="img.id"
+            class="gallery-card"
+            :style="getCardStyle(img.id)"
+            @click="openPreview(index)"
+          >
+            <img
+              class="gallery-card__img"
+              :class="{ 'gallery-card__img--loaded': loadedMap[img.id] }"
+              :src="getThumbUrl(img)"
+              :alt="img.name"
+              loading="lazy"
+              @load="onImageLoad($event, img.id)"
+              @error="onThumbError(img)"
+            />
+            <div class="gallery-card__overlay">
+              <span class="gallery-card__title" :title="img.name">
+                {{ formatTitle(img.name) }}
+              </span>
+            </div>
           </div>
         </div>
-      </div>
+
+        <div v-if="hasMore" ref="loadMoreSentinel" class="gallery-load-more">
+          <div v-if="loadingMore" class="gallery-load-more__loading">
+            <span class="gallery-load-more__spinner"></span>
+            <span>Loading more photos...</span>
+          </div>
+          <el-button v-else round size="small" class="home-btn" @click="loadMore">
+            Load more ({{ images.length }} / {{ totalCount }})
+          </el-button>
+        </div>
+      </template>
     </main>
 
     <!-- Footer matching Home.vue -->
@@ -142,18 +154,23 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listAllGalleryFiles, buildR2ImageUrl } from '@/api'
+import { listFiles, buildR2ImageUrl } from '@/api'
 
 const IMAGE_EXT_RE = /\.(jpe?g|png|gif|webp|avif|svg|bmp)$/i
 const DEFAULT_RATIO = 1.35
+const PAGE_SIZE = 24
 
 const router = useRouter()
 const rawFiles = ref([])
+const totalCount = ref(0)
 const publicBaseUrl = ref('')
 const loading = ref(true)
+const loadingMore = ref(false)
+const loadMoreSentinel = ref(null)
+let observer = null
 const ratios = reactive({})
 const loadedMap = reactive({})
 const failedMap = reactive({})
@@ -171,6 +188,9 @@ const images = computed(() =>
       !failedMap[item.id]
   )
 )
+
+const hasMore = computed(() => rawFiles.value.length < totalCount.value)
+const displayCount = computed(() => totalCount.value || images.value.length)
 
 const activeImage = computed(() => {
   if (previewIndex.value < 0 || previewIndex.value >= images.value.length) {
@@ -245,8 +265,8 @@ function getThumbUrl(img) {
   }
   // Otherwise use Cloudflare edge real-time thumbnail transformation
   return buildR2ImageUrl(publicBaseUrl.value, img.file_path, {
-    width: 800,
-    quality: 82,
+    width: 560,
+    quality: 78,
   })
 }
 
@@ -296,18 +316,78 @@ function formatTitle(name) {
   return name.replace(/\.[^.]+$/, '')
 }
 
+function appendFiles(items) {
+  const seen = new Set(rawFiles.value.map((f) => f.id))
+  const next = items.filter((f) => f && !seen.has(f.id))
+  if (next.length > 0) {
+    rawFiles.value = [...rawFiles.value, ...next]
+  }
+}
+
+function setupObserver() {
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
+  if (typeof IntersectionObserver === 'undefined' || !loadMoreSentinel.value || !hasMore.value) {
+    return
+  }
+  observer = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        loadMore()
+      }
+    },
+    { rootMargin: '400px 0px' }
+  )
+  observer.observe(loadMoreSentinel.value)
+}
+
 async function loadGallery() {
   loading.value = true
   try {
-    const res = await listAllGalleryFiles()
+    const res = await listFiles('gallery', { limit: PAGE_SIZE, offset: 0 })
     if (res.data && res.data.public_base_url) {
       publicBaseUrl.value = res.data.public_base_url
     }
-    rawFiles.value = (res.data && res.data.files) || []
+    const files = (res.data && res.data.files) || []
+    rawFiles.value = files
+    totalCount.value = (res.data && typeof res.data.total === 'number') ? res.data.total : files.length
   } catch (err) {
     ElMessage.error(`Failed to load gallery: ${err.message}`)
   } finally {
     loading.value = false
+    await nextTick()
+    setupObserver()
+  }
+}
+
+async function loadMore() {
+  if (loading.value || loadingMore.value || !hasMore.value) return
+  loadingMore.value = true
+  try {
+    const res = await listFiles('gallery', {
+      limit: PAGE_SIZE,
+      offset: rawFiles.value.length,
+    })
+    if (res.data && res.data.public_base_url) {
+      publicBaseUrl.value = res.data.public_base_url
+    }
+    const files = (res.data && res.data.files) || []
+    if (res.data && typeof res.data.total === 'number') {
+      totalCount.value = res.data.total
+    }
+    if (files.length === 0) {
+      totalCount.value = rawFiles.value.length
+      return
+    }
+    appendFiles(files)
+  } catch (err) {
+    ElMessage.error(`Failed to load more photos: ${err.message}`)
+  } finally {
+    loadingMore.value = false
+    await nextTick()
+    setupObserver()
   }
 }
 
@@ -352,6 +432,10 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  if (observer) {
+    observer.disconnect()
+    observer = null
+  }
   window.removeEventListener('resize', handleResize)
   window.removeEventListener('keydown', handleKeydown)
 })
@@ -808,6 +892,30 @@ $muted: #8b7a9e;
 
   .lightbox__stage {
     padding: 8px 16px 24px;
+  }
+}
+
+.gallery-load-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 0 8px;
+
+  &__loading {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: $muted;
+  }
+
+  &__spinner {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2.5px solid rgba(255, 182, 217, 0.35);
+    border-top-color: $pink-dark;
+    animation: spin 0.8s linear infinite;
   }
 }
 </style>
