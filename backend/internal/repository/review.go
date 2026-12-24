@@ -93,14 +93,15 @@ func (r *ReviewRepository) UpdateStatus(ctx context.Context, id, status string) 
 	return err
 }
 
-func (r *ReviewRepository) UpdateAfterCrop(ctx context.Context, id string, size int64, thumbPath string, hasThumb bool) error {
+func (r *ReviewRepository) UpdateAfterCrop(ctx context.Context, id, filePath string, size int64, thumbPath string, hasThumb bool) error {
 	_, err := r.db.ExecContext(ctx, `
 		UPDATE gallery_review_queue
-		SET size = CASE WHEN ? > 0 THEN ? ELSE size END,
+		SET file_path = CASE WHEN ? != '' THEN ? ELSE file_path END,
+		    size = CASE WHEN ? > 0 THEN ? ELSE size END,
 		    thumbnail_path = CASE WHEN ? != '' THEN ? ELSE thumbnail_path END,
 		    has_thumbnail = ?,
 		    updated_at = datetime('now')
 		WHERE id = ? AND status = 'pending'
-	`, size, size, thumbPath, thumbPath, hasThumb, id)
+	`, filePath, filePath, size, size, thumbPath, thumbPath, hasThumb, id)
 	return err
 }

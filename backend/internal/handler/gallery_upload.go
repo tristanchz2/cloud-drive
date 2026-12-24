@@ -513,7 +513,9 @@ func (h *GalleryUploadHandler) PresignReviewReplace(w http.ResponseWriter, r *ht
 		contentType = allowedGalleryImageExts[ext]
 	}
 
-	uploadURL, err := h.R2.PresignPut(r.Context(), item.FilePath, contentType, 10*time.Minute)
+	// Use a fresh UUID key so Cloudflare CDN edge cache never serves stale pre-crop bytes
+	newFilePath := fmt.Sprintf("images/%s%s", uuid.NewString(), ext)
+	uploadURL, err := h.R2.PresignPut(r.Context(), newFilePath, contentType, 10*time.Minute)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, "failed to sign R2 upload url: "+err.Error())
 		return
@@ -521,14 +523,11 @@ func (h *GalleryUploadHandler) PresignReviewReplace(w http.ResponseWriter, r *ht
 
 	res := map[string]any{
 		"upload_url": uploadURL,
-		"file_path":  item.FilePath,
+		"file_path":  newFilePath,
 	}
 
 	if req.IncludeThumbnail {
-		thumbKey := item.ThumbnailPath
-		if thumbKey == "" {
-			thumbKey = repository.DeriveThumbnailPath(item.FilePath)
-		}
+		thumbKey := repository.DeriveThumbnailPath(newFilePath)
 		thumbURL, err := h.R2.PresignPutWithCacheControl(
 			r.Context(),
 			thumbKey,
@@ -547,10 +546,11 @@ func (h *GalleryUploadHandler) PresignReviewReplace(w http.ResponseWriter, r *ht
 	JSON(w, http.StatusOK, res, "presigned")
 }
 
-// UpdateReviewCrop updates size/thumbnail metadata on a pending review item after client-side crop upload.
+// UpdateReviewCrop updates file_path/size/thumbnail metadata on a pending review item and deletes replaced R2 objects.
 func (h *GalleryUploadHandler) UpdateReviewCrop(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID            string `json:"id"`
+		FilePath      string `json:"file_path"`
 		Size          int64  `json:"size"`
 		ThumbnailPath string `json:"thumbnail_path"`
 		HasThumbnail  bool   `json:"has_thumbnail"`
@@ -560,10 +560,47 @@ func (h *GalleryUploadHandler) UpdateReviewCrop(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if err := h.ReviewRepo.UpdateAfterCrop(r.Context(), strings.TrimSpace(req.ID), req.Size, strings.TrimSpace(req.ThumbnailPath), req.HasThumbnail); err != nil {
+	id := strings.TrimSpace(req.ID)
+	oldItem, err := h.ReviewRepo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "review item not found")
+			return
+		}
 		Error(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+
+	newFilePath := strings.TrimPrefix(strings.TrimSpace(req.FilePath), "/")
+	if newFilePath != "" && (!strings.HasPrefix(newFilePath, "images/") || strings.Contains(newFilePath, "..") || strings.Contains(newFilePath, "\\")) {
+		Error(w, http.StatusBadRequest, "invalid file_path")
+		return
+	}
+	newThumbPath := strings.TrimPrefix(strings.TrimSpace(req.ThumbnailPath), "/")
+	if newThumbPath != "" && (strings.Contains(newThumbPath, "..") || strings.Contains(newThumbPath, "\\")) {
+		Error(w, http.StatusBadRequest, "invalid thumbnail_path")
+		return
+	}
+
+	if err := h.ReviewRepo.UpdateAfterCrop(r.Context(), id, newFilePath, req.Size, newThumbPath, req.HasThumbnail); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	// Clean up replaced R2 objects so no orphan data remains
+	if h.R2 != nil && newFilePath != "" && newFilePath != oldItem.FilePath {
+		if oldItem.FilePath != "" {
+			_ = h.R2.DeleteObject(r.Context(), oldItem.FilePath)
+		}
+		oldThumb := oldItem.ThumbnailPath
+		if oldThumb == "" && oldItem.HasThumbnail {
+			oldThumb = repository.DeriveThumbnailPath(oldItem.FilePath)
+		}
+		if oldThumb != "" && oldThumb != newThumbPath {
+			_ = h.R2.DeleteObject(r.Context(), oldThumb)
+		}
+	}
+
 	JSON(w, http.StatusOK, nil, "updated")
 }
 

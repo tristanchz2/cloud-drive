@@ -56,11 +56,15 @@ export function presignReviewReplace(id, contentType = '', includeThumbnail = tr
   })
 }
 
-export function updateReviewCrop(id, { size = 0, thumbnailPath = '', hasThumbnail = false } = {}) {
+export function updateReviewCrop(
+  id,
+  { filePath = '', size = 0, thumbnailPath = '', hasThumbnail = false } = {}
+) {
   return request('/api/gallery/reviews/crop', {
     method: 'POST',
     body: JSON.stringify({
       id,
+      file_path: filePath,
       size,
       thumbnail_path: thumbnailPath,
       has_thumbnail: Boolean(hasThumbnail),

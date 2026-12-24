@@ -465,6 +465,17 @@ async function saveCrop(andApprove) {
       hasThumb = true
     }
 
+    await updateReviewCrop(targetItem.id, {
+      filePath: sig.file_path,
+      size: imageBlob.size,
+      thumbnailPath: sig.thumbnail_path || '',
+      hasThumbnail: hasThumb,
+    })
+    targetItem.file_path = sig.file_path
+    targetItem.size = imageBlob.size
+    targetItem.has_thumbnail = hasThumb
+    if (sig.thumbnail_path) targetItem.thumbnail_path = sig.thumbnail_path
+
     if (andApprove) {
       await approveReview(targetItem.id, {
         name: targetItem.name,
@@ -474,14 +485,6 @@ async function saveCrop(andApprove) {
       items.value = items.value.filter((x) => x.id !== targetItem.id)
       ElMessage.success('Cropped, uploaded, and approved')
     } else {
-      await updateReviewCrop(targetItem.id, {
-        size: imageBlob.size,
-        thumbnailPath: sig.thumbnail_path || '',
-        hasThumbnail: hasThumb,
-      })
-      targetItem.size = imageBlob.size
-      targetItem.has_thumbnail = hasThumb
-      if (sig.thumbnail_path) targetItem.thumbnail_path = sig.thumbnail_path
       cacheBusterMap[targetItem.id] = Date.now()
       ElMessage.success('Crop saved to R2')
     }
