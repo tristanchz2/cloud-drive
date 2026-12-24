@@ -88,6 +88,7 @@
       title="Manual Crop (Client-Side)"
       width="720px"
       destroy-on-close
+      @closed="cleanupCropBlob"
     >
       <div v-if="cropItem" class="cropper-body">
         <div class="cropper-toolbar">
@@ -98,14 +99,22 @@
         </div>
 
         <div
+          v-if="cropLoadingImage"
+          class="meta-text"
+          style="padding: 24px 0; text-align: center"
+        >
+          Loading image for cropping...
+        </div>
+
+        <div
+          v-else-if="cropBlobUrl"
           ref="stageRef"
           class="crop-stage"
           @mousedown="startDrag"
         >
           <img
             ref="cropImgRef"
-            :src="getOriginalUrl(cropItem)"
-            crossorigin="anonymous"
+            :src="cropBlobUrl"
             class="crop-stage__img"
             draggable="false"
             @load="onCropImgLoad"
@@ -173,6 +182,8 @@ const cropItem = ref(null)
 const cropImgRef = ref(null)
 const stageRef = ref(null)
 const cropping = ref(false)
+const cropLoadingImage = ref(false)
+const cropBlobUrl = ref('')
 
 const naturalSize = reactive({ w: 0, h: 0 })
 const displaySize = reactive({ w: 0, h: 0 })
@@ -263,13 +274,37 @@ async function handleReject(item) {
   }
 }
 
-function openCropper(item) {
+function cleanupCropBlob() {
+  if (cropBlobUrl.value) {
+    URL.revokeObjectURL(cropBlobUrl.value)
+    cropBlobUrl.value = ''
+  }
+}
+
+async function openCropper(item) {
+  cleanupCropBlob()
   cropItem.value = item
   naturalSize.w = 0
   naturalSize.h = 0
   displaySize.w = 0
   displaySize.h = 0
+  cropLoadingImage.value = true
   cropDialogVisible.value = true
+
+  try {
+    const resp = await fetch(getOriginalUrl(item), { mode: 'cors', cache: 'no-store' })
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch image (${resp.status})`)
+    }
+    const blob = await resp.blob()
+    cropBlobUrl.value = URL.createObjectURL(blob)
+  } catch (err) {
+    console.error('openCropper fetch error:', err)
+    ElMessage.error(err.message || 'Failed to load image (check R2 CORS GET policy)')
+    cropDialogVisible.value = false
+  } finally {
+    cropLoadingImage.value = false
+  }
 }
 
 function onCropImgLoad() {
@@ -412,7 +447,7 @@ async function saveCrop(andApprove) {
     const outMime = inferMimeFromPath(targetItem.file_path)
     const { imageBlob, imageMime, thumbBlob } = await cropImageAndThumbnail(
       cropImgRef.value,
-      cropBox,
+      { x: cropBox.x, y: cropBox.y, width: cropBox.w, height: cropBox.h },
       outMime
     )
 
@@ -453,6 +488,7 @@ async function saveCrop(andApprove) {
 
     cropDialogVisible.value = false
   } catch (err) {
+    console.error('saveCrop error:', err)
     ElMessage.error(err.message || 'Crop upload failed')
   } finally {
     cropping.value = false
@@ -466,6 +502,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cleanupCropBlob()
   window.removeEventListener('mousemove', onWindowMouseMove)
   window.removeEventListener('mouseup', onWindowMouseUp)
 })

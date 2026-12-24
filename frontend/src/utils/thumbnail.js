@@ -141,6 +141,46 @@ export async function generateWebpThumbnail(file, { maxSize = 500, quality = 0.7
   }
 }
 
+function dataUrlToBlob(dataUrl, fallbackMime) {
+  const parts = String(dataUrl || '').split(',')
+  if (parts.length !== 2) return null
+  const mimeMatch = parts[0].match(/:(.*?);/)
+  const mime = (mimeMatch && mimeMatch[1]) || fallbackMime
+  const binStr = atob(parts[1])
+  const len = binStr.length
+  const bytes = new Uint8Array(len)
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binStr.charCodeAt(i)
+  }
+  return new Blob([bytes], { type: mime })
+}
+
+async function canvasToBlob(canvas, mime, quality) {
+  if (typeof canvas.toBlob === 'function') {
+    const blob = await new Promise((resolve) => {
+      try {
+        canvas.toBlob(resolve, mime, quality)
+      } catch {
+        resolve(null)
+      }
+    })
+    if (blob && blob.size > 0) {
+      return blob
+    }
+  }
+
+  try {
+    const dataUrl = canvas.toDataURL(mime, quality)
+    const fallback = dataUrlToBlob(dataUrl, mime)
+    if (fallback && fallback.size > 0) {
+      return fallback
+    }
+  } catch (err) {
+    console.error('canvasToBlob fallback error:', err)
+  }
+  return null
+}
+
 export async function cropImageAndThumbnail(
   imageElement,
   cropRect,
@@ -153,10 +193,12 @@ export async function cropImageAndThumbnail(
     throw new Error('Image dimensions unavailable')
   }
 
-  const sx = Math.max(0, Math.min(natW - 1, Math.round(cropRect.x)))
-  const sy = Math.max(0, Math.min(natH - 1, Math.round(cropRect.y)))
-  const sw = Math.max(1, Math.min(natW - sx, Math.round(cropRect.width)))
-  const sh = Math.max(1, Math.min(natH - sy, Math.round(cropRect.height)))
+  const rawW = cropRect.width != null ? cropRect.width : cropRect.w
+  const rawH = cropRect.height != null ? cropRect.height : cropRect.h
+  const sx = Math.max(0, Math.min(natW - 1, Math.round(cropRect.x || 0)))
+  const sy = Math.max(0, Math.min(natH - 1, Math.round(cropRect.y || 0)))
+  const sw = Math.max(1, Math.min(natW - sx, Math.round(rawW)))
+  const sh = Math.max(1, Math.min(natH - sy, Math.round(rawH)))
 
   const cropCanvas = document.createElement('canvas')
   cropCanvas.width = sw
@@ -174,11 +216,13 @@ export async function cropImageAndThumbnail(
       outputMime === 'image/png' || outputMime === 'image/webp'
         ? outputMime
         : 'image/jpeg'
-    const imageBlob = await new Promise((resolve) => {
-      cropCanvas.toBlob(resolve, safeMime, safeMime === 'image/png' ? undefined : 0.92)
-    })
+    const imageBlob = await canvasToBlob(
+      cropCanvas,
+      safeMime,
+      safeMime === 'image/png' ? undefined : 0.92
+    )
     if (!imageBlob || imageBlob.size === 0) {
-      throw new Error('Failed to encode cropped image')
+      throw new Error(`Failed to encode cropped image (${sw}x${sh}, ${safeMime})`)
     }
 
     const longest = Math.max(sw, sh)
@@ -189,11 +233,9 @@ export async function cropImageAndThumbnail(
     const thumbCanvas = stepDownscale(cropCanvas, sw, sh, dstW, dstH)
     let thumbBlob = null
     try {
-      thumbBlob = await new Promise((resolve) => {
-        thumbCanvas.toBlob(resolve, 'image/webp', quality)
-      })
-      if (!thumbBlob || thumbBlob.size === 0 || thumbBlob.type !== 'image/webp') {
-        thumbBlob = null
+      const candidate = await canvasToBlob(thumbCanvas, 'image/webp', quality)
+      if (candidate && candidate.size > 0 && candidate.type === 'image/webp') {
+        thumbBlob = candidate
       }
     } finally {
       thumbCanvas.width = 0
