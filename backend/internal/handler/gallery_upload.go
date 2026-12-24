@@ -4,7 +4,9 @@ import (
 	"cloud-drive/internal/repository"
 	"cloud-drive/internal/storage"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -39,13 +41,20 @@ type GalleryUploadHandler struct {
 	R2            *storage.R2Storage
 	PublicBaseURL string
 	Repo          *repository.FileRepository
+	ReviewRepo    *repository.ReviewRepository
 }
 
-func NewGalleryUploadHandler(r2 *storage.R2Storage, publicBaseURL string, repo *repository.FileRepository) *GalleryUploadHandler {
+func NewGalleryUploadHandler(
+	r2 *storage.R2Storage,
+	publicBaseURL string,
+	repo *repository.FileRepository,
+	reviewRepo *repository.ReviewRepository,
+) *GalleryUploadHandler {
 	return &GalleryUploadHandler{
 		R2:            r2,
 		PublicBaseURL: publicBaseURL,
 		Repo:          repo,
+		ReviewRepo:    reviewRepo,
 	}
 }
 
@@ -279,24 +288,39 @@ func (h *GalleryUploadHandler) MarkThumbnails(w http.ResponseWriter, r *http.Req
 }
 
 type pipelineImportItem struct {
-	Name          string  `json:"name"`
-	FilePath      string  `json:"file_path"`
-	ThumbnailPath string  `json:"thumbnail_path"`
-	HasThumbnail  *bool   `json:"has_thumbnail"`
-	Size          int64   `json:"size"`
-	ParentID      *string `json:"parent_id"`
+	Name            string  `json:"name"`
+	FilePath        string  `json:"file_path"`
+	ThumbnailPath   string  `json:"thumbnail_path"`
+	HasThumbnail    *bool   `json:"has_thumbnail"`
+	Size            int64   `json:"size"`
+	ParentID        *string `json:"parent_id"`
+	ReviewRequired  *bool   `json:"review_required"`
+	ReviewedRequired *bool  `json:"reviewed_required"`
+	ReviwedRequired *bool   `json:"reviwed_required"`
+}
+
+func resolveReviewFlag(flags ...*bool) bool {
+	for _, f := range flags {
+		if f != nil {
+			return *f
+		}
+	}
+	return false
 }
 
 // PipelineImport registers gallery images (+ optional thumbnails) uploaded to R2 by an external pipeline.
 func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Items         []pipelineImportItem `json:"items"`
-		Name          string               `json:"name"`
-		FilePath      string               `json:"file_path"`
-		ThumbnailPath string               `json:"thumbnail_path"`
-		HasThumbnail  *bool                `json:"has_thumbnail"`
-		Size          int64                `json:"size"`
-		ParentID      *string              `json:"parent_id"`
+		Items            []pipelineImportItem `json:"items"`
+		Name             string               `json:"name"`
+		FilePath         string               `json:"file_path"`
+		ThumbnailPath    string               `json:"thumbnail_path"`
+		HasThumbnail     *bool                `json:"has_thumbnail"`
+		Size             int64                `json:"size"`
+		ParentID         *string              `json:"parent_id"`
+		ReviewRequired   *bool                `json:"review_required"`
+		ReviewedRequired *bool                `json:"reviewed_required"`
+		ReviwedRequired  *bool                `json:"reviwed_required"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid request body")
@@ -306,12 +330,15 @@ func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Req
 	items := req.Items
 	if len(items) == 0 && strings.TrimSpace(req.FilePath) != "" {
 		items = []pipelineImportItem{{
-			Name:          req.Name,
-			FilePath:      req.FilePath,
-			ThumbnailPath: req.ThumbnailPath,
-			HasThumbnail:  req.HasThumbnail,
-			Size:          req.Size,
-			ParentID:      req.ParentID,
+			Name:             req.Name,
+			FilePath:         req.FilePath,
+			ThumbnailPath:    req.ThumbnailPath,
+			HasThumbnail:     req.HasThumbnail,
+			Size:             req.Size,
+			ParentID:         req.ParentID,
+			ReviewRequired:   req.ReviewRequired,
+			ReviewedRequired: req.ReviewedRequired,
+			ReviwedRequired:  req.ReviwedRequired,
 		}}
 	}
 	if len(items) == 0 {
@@ -319,7 +346,10 @@ func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	defaultReview := resolveReviewFlag(req.ReviewRequired, req.ReviewedRequired, req.ReviwedRequired)
 	created := make([]*repository.File, 0, len(items))
+	queued := make([]*repository.GalleryReviewItem, 0, len(items))
+
 	for _, item := range items {
 		cleanKey := strings.TrimPrefix(strings.TrimSpace(item.FilePath), "/")
 		if !strings.HasPrefix(cleanKey, "images/") || strings.Contains(cleanKey, "..") || strings.Contains(cleanKey, "\\") {
@@ -361,15 +391,46 @@ func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Req
 			rawName += ext
 		}
 
-		uniqueName, err := h.resolveGalleryName(r.Context(), parentID, rawName)
-		if err != nil {
-			Error(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-
 		id, err := newID()
 		if err != nil {
 			Error(w, http.StatusInternalServerError, "failed to generate id")
+			return
+		}
+
+		needsReview := defaultReview
+		if item.ReviewRequired != nil || item.ReviewedRequired != nil || item.ReviwedRequired != nil {
+			needsReview = resolveReviewFlag(item.ReviewRequired, item.ReviewedRequired, item.ReviwedRequired)
+		}
+
+		if needsReview {
+			if h.ReviewRepo == nil {
+				Error(w, http.StatusInternalServerError, "review repository not initialized")
+				return
+			}
+			if cleanThumb == "" && hasThumb {
+				cleanThumb = repository.DeriveThumbnailPath(cleanKey)
+			}
+			reviewItem := &repository.GalleryReviewItem{
+				ID:            id,
+				ParentID:      parentID,
+				Name:          rawName,
+				Size:          item.Size,
+				FilePath:      cleanKey,
+				ThumbnailPath: cleanThumb,
+				HasThumbnail:  hasThumb,
+				Status:        "pending",
+			}
+			if err := h.ReviewRepo.Create(r.Context(), reviewItem); err != nil {
+				Error(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			queued = append(queued, reviewItem)
+			continue
+		}
+
+		uniqueName, err := h.resolveGalleryName(r.Context(), parentID, rawName)
+		if err != nil {
+			Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 
@@ -392,7 +453,241 @@ func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Req
 	}
 
 	JSON(w, http.StatusOK, map[string]any{
-		"imported": len(created),
+		"imported": len(created) + len(queued),
 		"files":    created,
+		"pending":  queued,
 	}, "imported")
+}
+
+// ListPendingReviews returns all pending gallery items awaiting manual admin review.
+func (h *GalleryUploadHandler) ListPendingReviews(w http.ResponseWriter, r *http.Request) {
+	items, err := h.ReviewRepo.ListPending(r.Context())
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	payload := map[string]any{
+		"items": items,
+		"total": len(items),
+	}
+	if h.PublicBaseURL != "" {
+		payload["public_base_url"] = h.PublicBaseURL
+	}
+	JSON(w, http.StatusOK, payload, "success")
+}
+
+// PresignReviewReplace issues presigned R2 PUT URLs so the admin can overwrite an image/thumbnail after client-side cropping.
+func (h *GalleryUploadHandler) PresignReviewReplace(w http.ResponseWriter, r *http.Request) {
+	if h.R2 == nil {
+		Error(w, http.StatusInternalServerError, "R2 storage is not configured in .env")
+		return
+	}
+
+	var req struct {
+		ID               string `json:"id"`
+		ContentType      string `json:"content_type"`
+		IncludeThumbnail bool   `json:"include_thumbnail"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+		Error(w, http.StatusBadRequest, "missing id")
+		return
+	}
+
+	item, err := h.ReviewRepo.GetByID(r.Context(), strings.TrimSpace(req.ID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "review item not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if item.Status != "pending" {
+		Error(w, http.StatusBadRequest, "review item is not pending")
+		return
+	}
+
+	ext := strings.ToLower(filepath.Ext(item.FilePath))
+	contentType := strings.TrimSpace(req.ContentType)
+	if contentType == "" {
+		contentType = allowedGalleryImageExts[ext]
+	}
+
+	uploadURL, err := h.R2.PresignPut(r.Context(), item.FilePath, contentType, 10*time.Minute)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to sign R2 upload url: "+err.Error())
+		return
+	}
+
+	res := map[string]any{
+		"upload_url": uploadURL,
+		"file_path":  item.FilePath,
+	}
+
+	if req.IncludeThumbnail {
+		thumbKey := item.ThumbnailPath
+		if thumbKey == "" {
+			thumbKey = repository.DeriveThumbnailPath(item.FilePath)
+		}
+		thumbURL, err := h.R2.PresignPutWithCacheControl(
+			r.Context(),
+			thumbKey,
+			"image/webp",
+			"public, max-age=31536000, immutable",
+			10*time.Minute,
+		)
+		if err != nil {
+			Error(w, http.StatusInternalServerError, "failed to sign R2 thumbnail upload url: "+err.Error())
+			return
+		}
+		res["thumbnail_path"] = thumbKey
+		res["thumbnail_upload_url"] = thumbURL
+	}
+
+	JSON(w, http.StatusOK, res, "presigned")
+}
+
+// UpdateReviewCrop updates size/thumbnail metadata on a pending review item after client-side crop upload.
+func (h *GalleryUploadHandler) UpdateReviewCrop(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID            string `json:"id"`
+		Size          int64  `json:"size"`
+		ThumbnailPath string `json:"thumbnail_path"`
+		HasThumbnail  bool   `json:"has_thumbnail"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+		Error(w, http.StatusBadRequest, "missing id")
+		return
+	}
+
+	if err := h.ReviewRepo.UpdateAfterCrop(r.Context(), strings.TrimSpace(req.ID), req.Size, strings.TrimSpace(req.ThumbnailPath), req.HasThumbnail); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	JSON(w, http.StatusOK, nil, "updated")
+}
+
+// ApproveReview moves a pending review item into the public gallery files table.
+func (h *GalleryUploadHandler) ApproveReview(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID           string `json:"id"`
+		Name         string `json:"name"`
+		Size         int64  `json:"size"`
+		HasThumbnail *bool  `json:"has_thumbnail"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || strings.TrimSpace(req.ID) == "" {
+		Error(w, http.StatusBadRequest, "missing id")
+		return
+	}
+
+	item, err := h.ReviewRepo.GetByID(r.Context(), strings.TrimSpace(req.ID))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "review item not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if item.Status != "pending" {
+		Error(w, http.StatusBadRequest, "review item already processed")
+		return
+	}
+
+	rawName := strings.TrimSpace(req.Name)
+	if rawName == "" {
+		rawName = item.Name
+	}
+	uniqueName, err := h.resolveGalleryName(r.Context(), item.ParentID, rawName)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	fileID, err := newID()
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to generate id")
+		return
+	}
+
+	size := item.Size
+	if req.Size > 0 {
+		size = req.Size
+	}
+	hasThumb := item.HasThumbnail
+	if req.HasThumbnail != nil {
+		hasThumb = *req.HasThumbnail
+	}
+
+	record := &repository.File{
+		ID:          fileID,
+		DriveType:   "public",
+		ParentID:    item.ParentID,
+		Name:        uniqueName,
+		Type:        "file",
+		Size:        size,
+		FilePath:    item.FilePath,
+		Thumbnail:   hasThumb,
+		StoragePath: item.FilePath,
+	}
+	if err := h.Repo.Create(r.Context(), record); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := h.ReviewRepo.UpdateStatus(r.Context(), item.ID, "approved"); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, record, "approved")
+}
+
+// RejectReview marks a pending review item rejected and removes its objects from R2.
+func (h *GalleryUploadHandler) RejectReview(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		var req struct {
+			ID string `json:"id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		id = strings.TrimSpace(req.ID)
+	}
+	if id == "" {
+		Error(w, http.StatusBadRequest, "missing id")
+		return
+	}
+
+	item, err := h.ReviewRepo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			Error(w, http.StatusNotFound, "review item not found")
+			return
+		}
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if item.Status != "pending" {
+		Error(w, http.StatusBadRequest, "review item already processed")
+		return
+	}
+
+	if h.R2 != nil {
+		if item.FilePath != "" {
+			_ = h.R2.DeleteObject(r.Context(), item.FilePath)
+		}
+		thumbKey := item.ThumbnailPath
+		if thumbKey == "" && item.HasThumbnail {
+			thumbKey = repository.DeriveThumbnailPath(item.FilePath)
+		}
+		if thumbKey != "" {
+			_ = h.R2.DeleteObject(r.Context(), thumbKey)
+		}
+	}
+
+	if err := h.ReviewRepo.UpdateStatus(r.Context(), item.ID, "rejected"); err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, nil, "rejected")
 }

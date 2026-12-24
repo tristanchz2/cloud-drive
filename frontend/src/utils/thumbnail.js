@@ -140,3 +140,73 @@ export async function generateWebpThumbnail(file, { maxSize = 500, quality = 0.7
     decoded.cleanup()
   }
 }
+
+export async function cropImageAndThumbnail(
+  imageElement,
+  cropRect,
+  outputMime = 'image/jpeg',
+  { maxSize = 500, quality = 0.72 } = {}
+) {
+  const natW = imageElement.naturalWidth || imageElement.width
+  const natH = imageElement.naturalHeight || imageElement.height
+  if (!natW || !natH) {
+    throw new Error('Image dimensions unavailable')
+  }
+
+  const sx = Math.max(0, Math.min(natW - 1, Math.round(cropRect.x)))
+  const sy = Math.max(0, Math.min(natH - 1, Math.round(cropRect.y)))
+  const sw = Math.max(1, Math.min(natW - sx, Math.round(cropRect.width)))
+  const sh = Math.max(1, Math.min(natH - sy, Math.round(cropRect.height)))
+
+  const cropCanvas = document.createElement('canvas')
+  cropCanvas.width = sw
+  cropCanvas.height = sh
+  const cropCtx = cropCanvas.getContext('2d', { alpha: true })
+  if (!cropCtx) {
+    throw new Error('Canvas 2D context unavailable')
+  }
+  cropCtx.imageSmoothingEnabled = true
+  cropCtx.imageSmoothingQuality = 'high'
+  cropCtx.drawImage(imageElement, sx, sy, sw, sh, 0, 0, sw, sh)
+
+  try {
+    const safeMime =
+      outputMime === 'image/png' || outputMime === 'image/webp'
+        ? outputMime
+        : 'image/jpeg'
+    const imageBlob = await new Promise((resolve) => {
+      cropCanvas.toBlob(resolve, safeMime, safeMime === 'image/png' ? undefined : 0.92)
+    })
+    if (!imageBlob || imageBlob.size === 0) {
+      throw new Error('Failed to encode cropped image')
+    }
+
+    const longest = Math.max(sw, sh)
+    const scale = longest > maxSize ? maxSize / longest : 1
+    const dstW = Math.max(1, Math.round(sw * scale))
+    const dstH = Math.max(1, Math.round(sh * scale))
+
+    const thumbCanvas = stepDownscale(cropCanvas, sw, sh, dstW, dstH)
+    let thumbBlob = null
+    try {
+      thumbBlob = await new Promise((resolve) => {
+        thumbCanvas.toBlob(resolve, 'image/webp', quality)
+      })
+      if (!thumbBlob || thumbBlob.size === 0 || thumbBlob.type !== 'image/webp') {
+        thumbBlob = null
+      }
+    } finally {
+      thumbCanvas.width = 0
+      thumbCanvas.height = 0
+    }
+
+    return {
+      imageBlob,
+      imageMime: imageBlob.type || safeMime,
+      thumbBlob,
+    }
+  } finally {
+    cropCanvas.width = 0
+    cropCanvas.height = 0
+  }
+}

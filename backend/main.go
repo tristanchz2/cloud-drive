@@ -127,10 +127,11 @@ func main() {
 
 	// new dependencies
 	fileRepo := repository.NewFileRepository(db)
+	reviewRepo := repository.NewReviewRepository(db)
 	playlistRepo := repository.NewPlaylistRepository(db)
 	driveHandler := handler.NewFileHandler(driveStore, fileRepo, "private")
 	galleryHandler := handler.NewGalleryFileHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo)
-	galleryUploadHandler := handler.NewGalleryUploadHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo)
+	galleryUploadHandler := handler.NewGalleryUploadHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo, reviewRepo)
 	musicHandler := handler.NewFileHandler(musicStore, fileRepo, "music")
 	playlistHandler := handler.NewPlaylistHandler(playlistRepo)
 	authHandler := handler.NewAuthHandler(&cfg)

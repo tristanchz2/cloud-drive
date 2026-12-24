@@ -41,6 +41,51 @@ export function listAllGalleryFiles() {
   return request('/api/gallery/files?all=1')
 }
 
+export function listPendingReviews() {
+  return request('/api/gallery/reviews')
+}
+
+export function presignReviewReplace(id, contentType = '', includeThumbnail = true) {
+  return request('/api/gallery/reviews/presign-replace', {
+    method: 'POST',
+    body: JSON.stringify({
+      id,
+      content_type: contentType,
+      include_thumbnail: Boolean(includeThumbnail),
+    }),
+  })
+}
+
+export function updateReviewCrop(id, { size = 0, thumbnailPath = '', hasThumbnail = false } = {}) {
+  return request('/api/gallery/reviews/crop', {
+    method: 'POST',
+    body: JSON.stringify({
+      id,
+      size,
+      thumbnail_path: thumbnailPath,
+      has_thumbnail: Boolean(hasThumbnail),
+    }),
+  })
+}
+
+export function approveReview(id, { name = '', size = 0, hasThumbnail = null } = {}) {
+  const payload = { id }
+  if (name) payload.name = name
+  if (size > 0) payload.size = size
+  if (hasThumbnail !== null) payload.has_thumbnail = Boolean(hasThumbnail)
+  return request('/api/gallery/reviews/approve', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function rejectReview(id) {
+  return request('/api/gallery/reviews/reject', {
+    method: 'POST',
+    body: JSON.stringify({ id }),
+  })
+}
+
 export function deriveR2ThumbnailPath(filePath) {
   const cleanPath = String(filePath || '').replace(/^\/+/, '')
   if (!cleanPath.startsWith('images/')) return ''

@@ -27,3 +27,18 @@ CREATE TABLE IF NOT EXISTS playlist_items (
   added_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (playlist_id, file_id)
 );
+
+CREATE TABLE IF NOT EXISTS gallery_review_queue (
+  id             TEXT PRIMARY KEY,
+  parent_id      TEXT NULL,
+  name           TEXT NOT NULL,
+  size           INTEGER DEFAULT 0,
+  file_path      TEXT NOT NULL,
+  thumbnail_path TEXT NOT NULL DEFAULT '',
+  has_thumbnail  INTEGER NOT NULL DEFAULT 0,
+  status         TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved', 'rejected')),
+  created_at     DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_gallery_review_status ON gallery_review_queue(status, created_at DESC);
