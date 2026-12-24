@@ -1,3 +1,5 @@
+import { generateWebpThumbnail } from '@/utils/thumbnail'
+
 const BASE = import.meta.env.VITE_API_BASE || ''
 const ENV_R2_PUBLIC_BASE = import.meta.env.VITE_R2_PUBLIC_BASE || ''
 
@@ -70,22 +72,32 @@ export function buildR2ImageUrl(
   return `${base}/cdn-cgi/image/width=${width},quality=${quality},format=auto/${cleanPath}`
 }
 
-export function getUploadSignature(filename, fileType) {
+export function getUploadSignature(filename, fileType, includeThumbnail = false) {
   return request('/api/upload/get-signature', {
     method: 'POST',
     body: JSON.stringify({
       filename,
       file_type: fileType || '',
+      include_thumbnail: Boolean(includeThumbnail),
     }),
   })
 }
 
-export function putFileToR2(uploadUrl, file, onProgress = null) {
+export function putFileToR2(
+  uploadUrl,
+  file,
+  onProgress = null,
+  { contentType = '', cacheControl = '' } = {}
+) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('PUT', uploadUrl)
-    if (file.type) {
-      xhr.setRequestHeader('Content-Type', file.type)
+    const resolvedType = contentType || file.type
+    if (resolvedType) {
+      xhr.setRequestHeader('Content-Type', resolvedType)
+    }
+    if (cacheControl) {
+      xhr.setRequestHeader('Cache-Control', cacheControl)
     }
 
     if (onProgress) {
@@ -114,7 +126,13 @@ export function putFileToR2(uploadUrl, file, onProgress = null) {
   })
 }
 
-export function completeGalleryUpload({ filePath, title, size = 0, parentId = null }) {
+export function completeGalleryUpload({
+  filePath,
+  title,
+  size = 0,
+  parentId = null,
+  thumbnail = false,
+}) {
   return request('/api/upload/complete', {
     method: 'POST',
     body: JSON.stringify({
@@ -122,6 +140,7 @@ export function completeGalleryUpload({ filePath, title, size = 0, parentId = nu
       title,
       size,
       parent_id: parentId || null,
+      thumbnail: Boolean(thumbnail),
     }),
   })
 }
@@ -129,13 +148,47 @@ export function completeGalleryUpload({ filePath, title, size = 0, parentId = nu
 export async function uploadFile(driveType, file, parentId = null, onProgress = null) {
   // Gallery uploads go directly from browser -> Cloudflare R2 via presigned PUT
   if (driveType === 'gallery') {
-    const sig = await getUploadSignature(file.name, file.type)
-    await putFileToR2(sig.upload_url, file, onProgress)
+    let thumbBlob = null
+    try {
+      thumbBlob = await generateWebpThumbnail(file, { maxSize: 500, quality: 0.72 })
+    } catch {
+      thumbBlob = null
+    }
+
+    const hasThumb = Boolean(thumbBlob)
+    const sig = await getUploadSignature(file.name, file.type, hasThumb)
+    const canUploadThumb = Boolean(hasThumb && sig.thumbnail_upload_url)
+
+    await putFileToR2(sig.upload_url, file, (pct) => {
+      if (onProgress) {
+        onProgress(canUploadThumb ? Math.min(85, Math.round(pct * 0.85)) : pct)
+      }
+    })
+
+    let thumbnailUploaded = false
+    if (canUploadThumb) {
+      await putFileToR2(
+        sig.thumbnail_upload_url,
+        thumbBlob,
+        (pct) => {
+          if (onProgress) {
+            onProgress(85 + Math.round(pct * 0.15))
+          }
+        },
+        {
+          contentType: 'image/webp',
+          cacheControl: 'public, max-age=31536000, immutable',
+        }
+      )
+      thumbnailUploaded = true
+    }
+
     return completeGalleryUpload({
       filePath: sig.file_path,
       title: file.name,
       size: file.size,
       parentId,
+      thumbnail: thumbnailUploaded,
     })
   }
 

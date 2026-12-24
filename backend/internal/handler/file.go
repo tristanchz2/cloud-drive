@@ -196,6 +196,11 @@ func (h *FileHandler) List(w http.ResponseWriter, r *http.Request) {
 
 // Upload saves file content by SHA-256 hash on disk and records metadata in the DB.
 func (h *FileHandler) Upload(w http.ResponseWriter, r *http.Request) {
+	if h.DriveType == "public" || h.Store == nil {
+		Error(w, http.StatusGone, "gallery uploads are migrated to R2; use /api/upload/get-signature and /api/upload/complete")
+		return
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, 100<<20)
 	defer func() {
 		if r.MultipartForm != nil {
@@ -326,6 +331,11 @@ func (h *FileHandler) CreateFolder(w http.ResponseWriter, r *http.Request) {
 
 // Download streams a file by its DB id.
 func (h *FileHandler) Download(w http.ResponseWriter, r *http.Request) {
+	if h.DriveType == "public" || h.Store == nil {
+		Error(w, http.StatusGone, "gallery files are served directly from Cloudflare R2")
+		return
+	}
+
 	id := r.URL.Query().Get("id")
 	if id == "" {
 		Error(w, http.StatusBadRequest, "missing id")

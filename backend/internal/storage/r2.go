@@ -48,12 +48,19 @@ func NewR2Storage(ctx context.Context, cfg config.R2Config) (*R2Storage, error) 
 }
 
 func (r *R2Storage) PresignPut(ctx context.Context, objectKey, contentType string, ttl time.Duration) (string, error) {
+	return r.PresignPutWithCacheControl(ctx, objectKey, contentType, "", ttl)
+}
+
+func (r *R2Storage) PresignPutWithCacheControl(ctx context.Context, objectKey, contentType, cacheControl string, ttl time.Duration) (string, error) {
 	input := &s3.PutObjectInput{
 		Bucket: aws.String(r.bucket),
 		Key:    aws.String(objectKey),
 	}
 	if contentType != "" {
 		input.ContentType = aws.String(contentType)
+	}
+	if cacheControl != "" {
+		input.CacheControl = aws.String(cacheControl)
 	}
 
 	req, err := r.presigner.PresignPutObject(ctx, input, s3.WithPresignExpires(ttl))

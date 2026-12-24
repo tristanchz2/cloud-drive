@@ -96,7 +96,13 @@ func (h *GalleryUploadHandler) GetSignature(w http.ResponseWriter, r *http.Reque
 
 	if req.IncludeThumbnail {
 		thumbPath := repository.DeriveThumbnailPath(filePath)
-		thumbUploadURL, err := h.R2.PresignPut(r.Context(), thumbPath, "image/webp", 10*time.Minute)
+		thumbUploadURL, err := h.R2.PresignPutWithCacheControl(
+			r.Context(),
+			thumbPath,
+			"image/webp",
+			"public, max-age=31536000, immutable",
+			10*time.Minute,
+		)
 		if err != nil {
 			Error(w, http.StatusInternalServerError, "failed to sign R2 thumbnail upload url: "+err.Error())
 			return
