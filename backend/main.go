@@ -130,14 +130,14 @@ func main() {
 	playlistRepo := repository.NewPlaylistRepository(db)
 	driveHandler := handler.NewFileHandler(driveStore, fileRepo, "private")
 	galleryHandler := handler.NewGalleryFileHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo)
-	galleryUploadHandler := handler.NewGalleryUploadHandler(r2Store, fileRepo)
+	galleryUploadHandler := handler.NewGalleryUploadHandler(r2Store, cfg.R2.PublicBaseURL, fileRepo)
 	musicHandler := handler.NewFileHandler(musicStore, fileRepo, "music")
 	playlistHandler := handler.NewPlaylistHandler(playlistRepo)
 	authHandler := handler.NewAuthHandler(&cfg)
 
 	// init router and register routes
 	mux := http.NewServeMux()
-	router.Register(mux, driveHandler, galleryHandler, musicHandler, galleryUploadHandler, playlistHandler, authHandler, cfg.JWTSecret)
+	router.Register(mux, driveHandler, galleryHandler, musicHandler, galleryUploadHandler, playlistHandler, authHandler, cfg.JWTSecret, cfg.PipelineAPIKey)
 
 	server := &http.Server{
 		Addr:    ":" + cfg.Port,

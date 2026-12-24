@@ -33,9 +33,10 @@ type Config struct {
 	DriveStorage StorageDir
 	MusicStorage StorageDir
 	R2           R2Config
-	JWTSecret    string
-	JWTTTL       time.Duration
-	AuthPass     string
+	JWTSecret      string
+	JWTTTL         time.Duration
+	AuthPass       string
+	PipelineAPIKey string
 }
 
 func LoadStorage(envKey string) (StorageDir, error) {
@@ -130,8 +131,9 @@ func Load(envFile string) (Config, error) {
 		DriveStorage: driveStorage,
 		MusicStorage: musicStorage,
 		R2:           r2Cfg,
-		JWTSecret:    jwtSecret,
-		JWTTTL:       jwtTTL,
-		AuthPass:     os.Getenv("AUTH_PASS"),
+		JWTSecret:      jwtSecret,
+		JWTTTL:         jwtTTL,
+		AuthPass:       os.Getenv("AUTH_PASS"),
+		PipelineAPIKey: os.Getenv("PIPELINE_API_KEY"),
 	}, nil
 }

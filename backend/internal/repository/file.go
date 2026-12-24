@@ -229,3 +229,77 @@ func (r *FileRepository) SoftDeleteBatch(ctx context.Context, driveType string, 
 	}
 	return res.RowsAffected()
 }
+
+// ListGalleryMissingThumbnails returns all active R2 gallery images where thumbnail = 0.
+func (r *FileRepository) ListGalleryMissingThumbnails(ctx context.Context) ([]File, error) {
+	rows, err := r.db.QueryContext(ctx, `
+		SELECT id, drive_type, parent_id, name, type, size, storage_path, thumbnail, is_deleted, created_at, updated_at
+		FROM files
+		WHERE drive_type = 'public'
+		  AND type = 'file'
+		  AND is_deleted = 0
+		  AND storage_path LIKE 'images/%'
+		  AND thumbnail = 0
+		ORDER BY created_at DESC, name ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	files := make([]File, 0)
+	for rows.Next() {
+		var f File
+		if err := rows.Scan(&f.ID, &f.DriveType, &f.ParentID, &f.Name, &f.Type, &f.Size, &f.StoragePath, &f.Thumbnail, &f.IsDeleted, &f.CreatedAt, &f.UpdatedAt); err != nil {
+			return nil, err
+		}
+		populateFilePath(&f)
+		files = append(files, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// MarkGalleryThumbnails sets thumbnail = 1 for matching gallery image ids and/or R2 file_paths.
+func (r *FileRepository) MarkGalleryThumbnails(ctx context.Context, ids []string, filePaths []string) (int64, error) {
+	var clauses []string
+	var args []any
+
+	if len(ids) > 0 {
+		placeholders := make([]string, len(ids))
+		for i, id := range ids {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		clauses = append(clauses, "id IN ("+strings.Join(placeholders, ",")+")")
+	}
+
+	if len(filePaths) > 0 {
+		placeholders := make([]string, len(filePaths))
+		for i, p := range filePaths {
+			placeholders[i] = "?"
+			args = append(args, strings.TrimPrefix(strings.TrimSpace(p), "/"))
+		}
+		clauses = append(clauses, "storage_path IN ("+strings.Join(placeholders, ",")+")")
+	}
+
+	if len(clauses) == 0 {
+		return 0, nil
+	}
+
+	query := `
+		UPDATE files
+		SET thumbnail = 1, updated_at = datetime('now')
+		WHERE drive_type = 'public'
+		  AND type = 'file'
+		  AND is_deleted = 0
+		  AND (` + strings.Join(clauses, " OR ") + `)
+	`
+	res, err := r.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

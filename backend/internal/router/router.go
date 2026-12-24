@@ -32,8 +32,11 @@ func Register(
 	playlistHandler *handler.PlaylistHandler,
 	authHandler *handler.AuthHandler,
 	jwtSecret string,
+	pipelineAPIKey string,
 ) {
 	jwtAuth := middleware.JWT(jwtSecret)
+	apiKeyAuth := middleware.APIKey(pipelineAPIKey)
+	jwtOrAPIKey := middleware.JWTOrAPIKey(jwtSecret, pipelineAPIKey)
 
 	mux.HandleFunc("GET /api/health", handler.Health)
 	mux.HandleFunc("POST /api/login", authHandler.Login)
@@ -48,6 +51,9 @@ func Register(
 	// Cloudflare R2 Gallery (presigned direct upload + metadata endpoints, zero VPS image I/O)
 	mux.Handle("POST /api/upload/get-signature", jwtAuth(http.HandlerFunc(galleryUploadHandler.GetSignature)))
 	mux.Handle("POST /api/upload/complete", jwtAuth(http.HandlerFunc(galleryUploadHandler.Complete)))
+	mux.Handle("GET /api/gallery/thumbnails/missing", jwtOrAPIKey(http.HandlerFunc(galleryUploadHandler.ListMissingThumbnails)))
+	mux.Handle("POST /api/gallery/thumbnails/mark", jwtOrAPIKey(http.HandlerFunc(galleryUploadHandler.MarkThumbnails)))
+	mux.Handle("POST /api/gallery/pipeline/import", apiKeyAuth(http.HandlerFunc(galleryUploadHandler.PipelineImport)))
 	mux.HandleFunc("GET /api/gallery/files", galleryHandler.List)
 	mux.Handle("PATCH /api/gallery/files", jwtAuth(http.HandlerFunc(galleryHandler.Rename)))
 	mux.Handle("DELETE /api/gallery/files", jwtAuth(http.HandlerFunc(galleryHandler.Delete)))

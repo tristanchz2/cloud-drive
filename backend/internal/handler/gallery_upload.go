@@ -36,14 +36,16 @@ var mimeToImageExt = map[string]string{
 }
 
 type GalleryUploadHandler struct {
-	R2   *storage.R2Storage
-	Repo *repository.FileRepository
+	R2            *storage.R2Storage
+	PublicBaseURL string
+	Repo          *repository.FileRepository
 }
 
-func NewGalleryUploadHandler(r2 *storage.R2Storage, repo *repository.FileRepository) *GalleryUploadHandler {
+func NewGalleryUploadHandler(r2 *storage.R2Storage, publicBaseURL string, repo *repository.FileRepository) *GalleryUploadHandler {
 	return &GalleryUploadHandler{
-		R2:   r2,
-		Repo: repo,
+		R2:            r2,
+		PublicBaseURL: publicBaseURL,
+		Repo:          repo,
 	}
 }
 
@@ -205,4 +207,186 @@ func (h *GalleryUploadHandler) Complete(w http.ResponseWriter, r *http.Request) 
 	}
 
 	JSON(w, http.StatusOK, record, "completed")
+}
+
+// ListMissingThumbnails returns gallery images that do not yet have a pre-generated R2 thumbnail.
+func (h *GalleryUploadHandler) ListMissingThumbnails(w http.ResponseWriter, r *http.Request) {
+	files, err := h.Repo.ListGalleryMissingThumbnails(r.Context())
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	type missingItem struct {
+		ID            string    `json:"id"`
+		Name          string    `json:"name"`
+		FilePath      string    `json:"file_path"`
+		ThumbnailPath string    `json:"thumbnail_path"`
+		Size          int64     `json:"size"`
+		CreatedAt     time.Time `json:"created_at"`
+	}
+
+	items := make([]missingItem, 0, len(files))
+	for _, f := range files {
+		items = append(items, missingItem{
+			ID:            f.ID,
+			Name:          f.Name,
+			FilePath:      f.FilePath,
+			ThumbnailPath: repository.DeriveThumbnailPath(f.StoragePath),
+			Size:          f.Size,
+			CreatedAt:     f.CreatedAt,
+		})
+	}
+
+	payload := map[string]any{
+		"files": items,
+		"total": len(items),
+	}
+	if h.PublicBaseURL != "" {
+		payload["public_base_url"] = h.PublicBaseURL
+	}
+	JSON(w, http.StatusOK, payload, "success")
+}
+
+// MarkThumbnails marks a list of gallery images (by id and/or file_path) as having a thumbnail in R2.
+func (h *GalleryUploadHandler) MarkThumbnails(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs       []string `json:"ids"`
+		FilePaths []string `json:"file_paths"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if len(req.IDs) == 0 && len(req.FilePaths) == 0 {
+		Error(w, http.StatusBadRequest, "missing ids or file_paths")
+		return
+	}
+
+	updated, err := h.Repo.MarkGalleryThumbnails(r.Context(), req.IDs, req.FilePaths)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	JSON(w, http.StatusOK, map[string]int64{"updated": updated}, "marked")
+}
+
+type pipelineImportItem struct {
+	Name          string  `json:"name"`
+	FilePath      string  `json:"file_path"`
+	ThumbnailPath string  `json:"thumbnail_path"`
+	HasThumbnail  *bool   `json:"has_thumbnail"`
+	Size          int64   `json:"size"`
+	ParentID      *string `json:"parent_id"`
+}
+
+// PipelineImport registers gallery images (+ optional thumbnails) uploaded to R2 by an external pipeline.
+func (h *GalleryUploadHandler) PipelineImport(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Items         []pipelineImportItem `json:"items"`
+		Name          string               `json:"name"`
+		FilePath      string               `json:"file_path"`
+		ThumbnailPath string               `json:"thumbnail_path"`
+		HasThumbnail  *bool                `json:"has_thumbnail"`
+		Size          int64                `json:"size"`
+		ParentID      *string              `json:"parent_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+
+	items := req.Items
+	if len(items) == 0 && strings.TrimSpace(req.FilePath) != "" {
+		items = []pipelineImportItem{{
+			Name:          req.Name,
+			FilePath:      req.FilePath,
+			ThumbnailPath: req.ThumbnailPath,
+			HasThumbnail:  req.HasThumbnail,
+			Size:          req.Size,
+			ParentID:      req.ParentID,
+		}}
+	}
+	if len(items) == 0 {
+		Error(w, http.StatusBadRequest, "items is required")
+		return
+	}
+
+	created := make([]*repository.File, 0, len(items))
+	for _, item := range items {
+		cleanKey := strings.TrimPrefix(strings.TrimSpace(item.FilePath), "/")
+		if !strings.HasPrefix(cleanKey, "images/") || strings.Contains(cleanKey, "..") || strings.Contains(cleanKey, "\\") {
+			Error(w, http.StatusBadRequest, "invalid file_path: "+item.FilePath)
+			return
+		}
+		ext := strings.ToLower(filepath.Ext(cleanKey))
+		if _, ok := allowedGalleryImageExts[ext]; !ok {
+			Error(w, http.StatusBadRequest, "invalid image extension in file_path: "+item.FilePath)
+			return
+		}
+
+		cleanThumb := strings.TrimPrefix(strings.TrimSpace(item.ThumbnailPath), "/")
+		if cleanThumb != "" && (strings.Contains(cleanThumb, "..") || strings.Contains(cleanThumb, "\\")) {
+			Error(w, http.StatusBadRequest, "invalid thumbnail_path: "+item.ThumbnailPath)
+			return
+		}
+
+		hasThumb := cleanThumb != ""
+		if item.HasThumbnail != nil {
+			hasThumb = *item.HasThumbnail
+		}
+
+		var parentID *string
+		if item.ParentID != nil && strings.TrimSpace(*item.ParentID) != "" {
+			pid := strings.TrimSpace(*item.ParentID)
+			parent, err := h.Repo.GetByID(r.Context(), pid)
+			if err != nil || parent.DriveType != "public" || parent.Type != "folder" {
+				Error(w, http.StatusBadRequest, "invalid parent_id: "+pid)
+				return
+			}
+			parentID = &pid
+		}
+
+		rawName := strings.TrimSpace(item.Name)
+		if rawName == "" {
+			rawName = filepath.Base(cleanKey)
+		} else if filepath.Ext(rawName) == "" {
+			rawName += ext
+		}
+
+		uniqueName, err := h.resolveGalleryName(r.Context(), parentID, rawName)
+		if err != nil {
+			Error(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+
+		id, err := newID()
+		if err != nil {
+			Error(w, http.StatusInternalServerError, "failed to generate id")
+			return
+		}
+
+		record := &repository.File{
+			ID:          id,
+			DriveType:   "public",
+			ParentID:    parentID,
+			Name:        uniqueName,
+			Type:        "file",
+			Size:        item.Size,
+			FilePath:    cleanKey,
+			Thumbnail:   hasThumb,
+			StoragePath: cleanKey,
+		}
+		if err := h.Repo.Create(r.Context(), record); err != nil {
+			Error(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		created = append(created, record)
+	}
+
+	JSON(w, http.StatusOK, map[string]any{
+		"imported": len(created),
+		"files":    created,
+	}, "imported")
 }
